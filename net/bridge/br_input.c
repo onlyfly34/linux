@@ -242,15 +242,18 @@ static void __br_handle_local_finish(struct sk_buff *skb)
 		br_fdb_update(p->br, p, eth_hdr(skb)->h_source, vid, 0);
 }
 
-/* okfn of the link-local NF_BR_LOCAL_IN hook in br_handle_frame(). It is
- * only called when a queued frame is reinjected, after br_handle_frame()
+/* okfn for the link-local and disabled-port hooks in br_handle_frame().
+ * It is only called when a queued frame is reinjected, after br_handle_frame()
  * returned RX_HANDLER_CONSUMED for it, so the frame can no longer be
  * passed up on the port and has to be freed here.
  * note: already called with rcu_read_lock
  */
 static int br_handle_local_finish(struct net *net, struct sock *sk, struct sk_buff *skb)
 {
-	__br_handle_local_finish(skb);
+	struct net_bridge_port *p = br_port_get_rcu(skb->dev);
+
+	if (p->state != BR_STATE_DISABLED)
+		__br_handle_local_finish(skb);
 	kfree_skb(skb);
 
 	return 0;
@@ -433,6 +436,18 @@ forward:
 		goto defer_stp_filtering;
 
 	switch (p->state) {
+	case BR_STATE_DISABLED:
+		if (ether_addr_equal(p->br->dev->dev_addr, dest))
+			skb->pkt_type = PACKET_HOST;
+
+		if (nf_hook(NFPROTO_BRIDGE, NF_BR_PRE_ROUTING,
+			    dev_net(skb->dev), NULL, skb, skb->dev, NULL,
+			    br_handle_local_finish) == 1) {
+			*pskb = skb;
+			return RX_HANDLER_PASS;
+		}
+		break;
+
 	case BR_STATE_FORWARDING:
 	case BR_STATE_LEARNING:
 defer_stp_filtering:
