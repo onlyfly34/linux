@@ -599,6 +599,10 @@
 	status = "okay";
 };
 
+&rtc {
+	status = "disabled";
+};
+
 &sata {
 	status = "disabled";
 };
