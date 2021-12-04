@@ -572,6 +572,7 @@
 		spi-tx-bus-width = <4>;
 		spi-rx-bus-width = <4>;
 		nand-ecc-engine = <&snfi>;
+		mediatek,bmt-v2;
 
 		partitions {
 			compatible = "fixed-partitions";
