@@ -162,6 +162,10 @@
 
 #define RTL8224_SRAM_RTCT_LEN(pair)		(0x8028 + (pair) * 4)
 
+#define RTL8221B_PHYCR1				0xa430
+#define RTL8221B_PHYCR1_ALDPS_EN		BIT(2)
+#define RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN	BIT(12)
+
 #define RTL8366RB_POWER_SAVE			0x15
 #define RTL8366RB_POWER_SAVE_ON			BIT(12)
 
@@ -1300,6 +1304,15 @@ static int rtl822x_set_serdes_option_mode(struct phy_device *phydev, bool gen1)
 		if (ret < 0)
 			return ret;
 	}
+
+	if (of_property_read_bool(phydev->mdio.dev.of_node, "realtek,aldps-enable"))
+		ret = phy_set_bits_mmd(phydev, MDIO_MMD_VEND1, RTL8221B_PHYCR1,
+				 RTL8221B_PHYCR1_ALDPS_EN | RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN);
+	else
+		ret = phy_clear_bits_mmd(phydev, MDIO_MMD_VEND1, RTL8221B_PHYCR1,
+				   RTL8221B_PHYCR1_ALDPS_EN | RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN);
+	if (ret < 0)
+		return ret;
 
 	/* Disable SGMII AN */
 	ret = phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x7588, 0x2);
