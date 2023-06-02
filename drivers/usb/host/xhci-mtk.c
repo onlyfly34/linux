@@ -20,6 +20,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
+#include <linux/usb/of.h>
 
 #include "xhci.h"
 #include "xhci-mtk.h"
@@ -662,6 +663,7 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 	if (ret)
 		goto disable_device_wakeup;
 
+	hcd->tpl_support = of_usb_host_tpl_support(node);
 	if (!xhci_has_one_roothub(xhci)) {
 		xhci->shared_hcd = usb_create_shared_hcd(driver, dev,
 							 dev_name(dev), hcd);
@@ -669,6 +671,8 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 			ret = -ENOMEM;
 			goto dealloc_usb2_hcd;
 		}
+
+		xhci->shared_hcd->tpl_support = hcd->tpl_support;
 	}
 
 	usb3_hcd = xhci_get_usb3_hcd(xhci);
