@@ -2562,6 +2562,8 @@ static int usb_enumerate_device(struct usb_device *udev)
 			if (err < 0)
 				dev_dbg(&udev->dev, "HNP fail, %d\n", err);
 		}
+
+		dev_info(&udev->dev, "Unsupported Device!\n");
 		return -ENOTSUPP;
 	}
 
@@ -5070,9 +5072,11 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 				goto fail;
 			}
 			if (maxp0 < 0) {
-				if (maxp0 != -ENODEV)
+				if (maxp0 != -ENODEV) {
 					dev_err(&udev->dev, "device descriptor read/64, error %d\n",
 							maxp0);
+					dev_info(&udev->dev, "Device No Respond\n");
+				}
 				retval = maxp0;
 				continue;
 			}
