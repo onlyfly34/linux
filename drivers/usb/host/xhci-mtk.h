@@ -173,6 +173,7 @@ struct xhci_hcd_mtk {
 	u32 uwk_vers;
 	/* quirk */
 	u32 rxfifo_depth;
+	bool p0_speed_fixup;
 };
 
 static inline struct xhci_hcd_mtk *hcd_to_mtk(struct usb_hcd *hcd)
