@@ -165,6 +165,11 @@ config AS21XXX_PHY
 	  AS21210PB1 that all register with the PHY ID 0x7500 0x7500
 	  before the firmware is loaded.
 
+config AIROHA_EN8801SC_PHY
+	tristate "Airoha EN8801SC Gigabit PHY"
+	help
+	  Currently supports the Airoha EN8801SC PHY.
+
 config AIR_EN8811H_PHY
 	tristate "Airoha EN8811H 2.5 Gigabit PHY"
 	help
