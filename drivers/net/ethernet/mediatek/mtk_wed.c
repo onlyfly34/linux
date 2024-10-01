@@ -2163,7 +2163,7 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
 			MTK_WED_WDMA_RX_PREF_DDONE2_EN);
 		wed_set(dev, MTK_WED_WDMA_RX_PREF_CFG, MTK_WED_WDMA_RX_PREF_EN);
 
-		wed_clr(dev, MTK_WED_WPDMA_GLO_CFG,
+		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
 			MTK_WED_WPDMA_GLO_CFG_TX_DDONE_CHK_LAST);
 		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
 			MTK_WED_WPDMA_GLO_CFG_TX_DDONE_CHK |
