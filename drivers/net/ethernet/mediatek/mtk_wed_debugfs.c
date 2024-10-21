@@ -266,7 +266,8 @@ wed_txinfo_show(struct seq_file *s, void *data)
 	if (dev) {
 		dump_wed_regs(s, dev, regs, ARRAY_SIZE(regs));
 		switch(dev->hw->version) {
-		case 3:
+		case MTK_WED_HW_V3:
+		case MTK_WED_HW_V3_1:
 			dump_wed_regs(s, dev, regs_v3, ARRAY_SIZE(regs_v3));
 			break;
 		default:
@@ -438,17 +439,62 @@ wed_rxinfo_show(struct seq_file *s, void *data)
 		DUMP_WED(WED_RTQM_DEQ_USED_PFDBK_CNT),
 		DUMP_WED(WED_RTQM_DEQ_ERR_CNT),
 	};
+
+	static const struct reg_dump regs_wed_v3_1[] = {
+		DUMP_STR("WED RX INT info"),
+		DUMP_WED(WED_PCIE_INT_CTRL),
+		DUMP_WED(WED_PCIE_INT_REC),
+		DUMP_WED(WED_WPDMA_INT_STA_REC),
+		DUMP_WED(WED_WPDMA_INT_MON),
+		DUMP_WED(WED_WPDMA_INT_CTRL),
+		DUMP_WED(WED_WPDMA_INT_CTRL_TX),
+		DUMP_WED(WED_WPDMA_INT_CTRL_RX),
+		DUMP_WED(WED_WPDMA_INT_CTRL_TX_FREE),
+		DUMP_WED(WED_WPDMA_STATUS),
+		DUMP_WED(WED_WPDMA_D_ST),
+
+		DUMP_STR("WED RX"),
+		DUMP_WED_RING_RX_TYPE2(WED_RING_RX_DATA(0)),
+
+		DUMP_STR("WED WPDMA RRO3.1 RX"),
+		DUMP_WED(WED_WPDMA_RRO3_1_RX_D_RX_MIB),
+		DUMP_WED_RING_RX_TYPE1(WED_WPDMA_RRO3_1_RX_D_RX),
+		DUMP_STR("WED WDMA TX"),
+		DUMP_WED_RING(WED_WDMA_RING_TX),
+		DUMP_WED(WED_WDMA_TX_MIB),
+
+		DUMP_STR("WDMA TX"),
+		DUMP_WDMA(WDMA_GLO_CFG),
+		DUMP_WDMA_RING(WDMA_RING_TX(0)),
+		DUMP_WDMA_RING(WDMA_RING_TX(1)),
+
+		DUMP_STR("WED RX BM"),
+		DUMP_WED(WED_RX_BM_BASE),
+		DUMP_WED(WED_RX_BM_PTR),
+		DUMP_WED_MASK(WED_RX_BM_PTR, WED_RX_BM_PTR_HEAD),
+		DUMP_WED_MASK(WED_RX_BM_PTR, WED_RX_BM_PTR_TAIL),
+	};
+
 	struct mtk_wed_hw *hw = s->private;
 	struct mtk_wed_device *dev = hw->wed_dev;
 
 	if (dev) {
-		dump_wed_regs(s, dev, regs_common, ARRAY_SIZE(regs_common));
 		switch(dev->hw->version) {
-		case 2:
+		case MTK_WED_HW_V2:
+			dump_wed_regs(s, dev,
+				      regs_common, ARRAY_SIZE(regs_common));
 			dump_wed_regs(s, dev,
 				      regs_wed_v2, ARRAY_SIZE(regs_wed_v2));
 			break;
-		case 3:
+		case MTK_WED_HW_V3:
+			dump_wed_regs(s, dev,
+				      regs_common, ARRAY_SIZE(regs_common));
+			dump_wed_regs(s, dev,
+				      regs_wed_v3, ARRAY_SIZE(regs_wed_v3));
+			break;
+		case MTK_WED_HW_V3_1:
+			dump_wed_regs(s, dev,
+				      regs_wed_v3_1, ARRAY_SIZE(regs_wed_v3_1));
 			dump_wed_regs(s, dev,
 				      regs_wed_v3, ARRAY_SIZE(regs_wed_v3));
 			break;
