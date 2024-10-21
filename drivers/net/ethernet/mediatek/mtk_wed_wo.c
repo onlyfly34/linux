@@ -465,6 +465,9 @@ int mtk_wed_wo_init(struct mtk_wed_hw *hw)
 	struct mtk_wed_wo *wo;
 	int ret;
 
+	if (!hw->soc->wo_support)
+		return 0;
+
 	wo = devm_kzalloc(hw->dev, sizeof(*wo), GFP_KERNEL);
 	if (!wo)
 		return -ENOMEM;
@@ -486,6 +489,9 @@ int mtk_wed_wo_init(struct mtk_wed_hw *hw)
 void mtk_wed_wo_deinit(struct mtk_wed_hw *hw)
 {
 	struct mtk_wed_wo *wo = hw->wed_wo;
+
+	if(!hw->soc->wo_support || !wo)
+		return;
 
 	mtk_wed_wo_hw_deinit(wo);
 }
