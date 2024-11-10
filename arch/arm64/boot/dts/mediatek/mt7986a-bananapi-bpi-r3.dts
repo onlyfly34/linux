@@ -195,6 +195,7 @@
 		phy-mode = "2500base-x";
 		sfp = <&sfp1>;
 		managed = "in-band-status";
+		openwrt,netdev-name = "sfp1";
 	};
 
 	mdio: mdio-bus {
