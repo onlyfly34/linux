@@ -163,6 +163,7 @@ struct mtk_msi_set {
  * @phy: PHY controller block
  * @clks: PCIe clocks
  * @num_clks: PCIe clocks count for this port
+ * @max_link_width: PCIe slot max supported link width
  * @wifi_reset: reset pin for WIFI chip
  * @wifi_reset_delay_ms: delay time for WIFI chip reset
  * @irq: PCIe controller interrupt number
@@ -185,6 +186,7 @@ struct mtk_gen3_pcie {
 	struct phy *phy;
 	struct clk_bulk_data *clks;
 	int num_clks;
+	int max_link_width;
 
 	struct gpio_desc *wifi_reset;
 	u32 wifi_reset_delay_ms;
@@ -290,6 +292,26 @@ static struct pci_ops mtk_pcie_ops = {
 	.write = mtk_pcie_config_write,
 };
 
+/**
+ * This function will try to find the limitation of link width by finding
+ * a property called "max-link-width" of the given device node.
+ *
+ * @node: device tree node with the max link width information
+ *
+ * Returns the associated max link width from DT, or a negative value if the
+ * required property is not found or is invalid.
+ */
+static int of_pci_get_max_link_width(struct device_node *node)
+{
+	u32 max_link_width = 0;
+
+	if (of_property_read_u32(node, "max-link-width", &max_link_width) ||
+	    max_link_width == 0 || max_link_width > 2)
+		return -EINVAL;
+
+	return max_link_width;
+}
+
 static int mtk_pcie_set_trans_table(struct mtk_gen3_pcie *pcie,
 				    resource_size_t cpu_addr,
 				    resource_size_t pci_addr,
@@ -392,6 +414,16 @@ static int mtk_pcie_startup_port(struct mtk_gen3_pcie *pcie)
 	/* Set as RC mode */
 	val = readl_relaxed(pcie->base + PCIE_SETTING_REG);
 	val |= PCIE_RC_MODE;
+	writel_relaxed(val, pcie->base + PCIE_SETTING_REG);
+
+	/* Set link width*/
+	val = readl_relaxed(pcie->base + PCIE_SETTING_REG);
+	if (pcie->max_link_width == 1) {
+		val &= ~GENMASK(11, 8);
+	} else if (pcie->max_link_width == 2) {
+		val &= ~GENMASK(11, 8);
+		val |= BIT(8);
+	}
 	writel_relaxed(val, pcie->base + PCIE_SETTING_REG);
 
 	/* Set class code */
@@ -891,6 +923,10 @@ static int mtk_pcie_parse_port(struct mtk_gen3_pcie *pcie)
 			return ret;
 		}
 	}
+
+	pcie->max_link_width = of_pci_get_max_link_width(dev->of_node);
+	if (pcie->max_link_width < 0)
+		dev_err(dev, "failed to get max link width\n");
 
 	return 0;
 }
