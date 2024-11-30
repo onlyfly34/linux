@@ -23,6 +23,7 @@
 
 #include "xhci.h"
 #include "xhci-mtk.h"
+#include "xhci-mtk-test.h"
 
 /* COMPLIANCE_CP5_CP7_TXDEEMPH_10G register */
 #define COMPLIANCE_CP5_CP7_TXDEEMPH_10G  0x2428
@@ -695,6 +696,8 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 	pm_runtime_put_autosuspend(dev);
 	pm_runtime_forbid(dev);
 
+	hqa_create_attr(dev);
+
 	return 0;
 
 dealloc_usb3_hcd:
@@ -732,6 +735,8 @@ static void xhci_mtk_remove(struct platform_device *pdev)
 	struct xhci_hcd	*xhci = hcd_to_xhci(hcd);
 	struct usb_hcd  *shared_hcd = xhci->shared_hcd;
 	struct device *dev = &pdev->dev;
+
+	hqa_remove_attr(dev);
 
 	pm_runtime_get_sync(dev);
 	xhci->xhc_state |= XHCI_STATE_REMOVING;
