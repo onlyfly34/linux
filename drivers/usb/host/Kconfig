@@ -77,6 +77,15 @@ config USB_XHCI_MTK
 	  found in MediaTek SoCs.
 	  If unsure, say N.
 
+config USB_XHCI_MTK_DEBUGFS
+	bool "xHCI DEBUGFS support for Mediatek MT79xx"
+	depends on USB_XHCI_MTK && DEBUG_FS
+	default n
+	help
+	  Say 'Y' to enable the debugfs support for the xHCI host controller
+	  found in Mediatek MT79xx SoCs.
+	  If don't need, say N.
+
 config USB_XHCI_MVEBU
 	tristate "xHCI support for Marvell Armada 375/38x/37xx"
 	select USB_XHCI_PLATFORM
