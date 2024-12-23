@@ -103,31 +103,31 @@ mtk_flow_offload_mangle_eth(const struct flow_action_entry *act, void *eth)
 static int
 mtk_flow_get_wdma_info(struct net_device *dev, const u8 *addr, struct mtk_wdma_info *info)
 {
-	struct net_device_path_stack stack;
-	struct net_device_path *path;
-	int err;
+	struct net_device_path_ctx ctx = {};
+	struct net_device_path path = {};
 
 	if (!dev)
 		return -ENODEV;
 
+	ctx.dev = dev;
+
 	if (!IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED))
 		return -1;
 
-	rcu_read_lock();
-	err = dev_fill_forward_path(dev, addr, &stack);
-	rcu_read_unlock();
-	if (err)
-		return err;
-
-	path = &stack.path[stack.num_paths - 1];
-	if (path->type != DEV_PATH_MTK_WDMA)
+	if (!dev->netdev_ops->ndo_fill_forward_path)
 		return -1;
 
-	info->wdma_idx = path->mtk_wdma.wdma_idx;
-	info->queue = path->mtk_wdma.queue;
-	info->bss = path->mtk_wdma.bss;
-	info->wcid = path->mtk_wdma.wcid;
-	info->amsdu = path->mtk_wdma.amsdu;
+	memcpy(ctx.daddr, addr, sizeof(ctx.daddr));
+
+	path.mtk_wdma.tid = info->tid;
+
+	if (dev->netdev_ops->ndo_fill_forward_path(&ctx, &path))
+		return -1;
+
+	if (path.type != DEV_PATH_MTK_WDMA)
+		return -1;
+
+	memcpy(info, &path.mtk_wdma, sizeof(*info));
 
 	return 0;
 }
@@ -344,9 +344,10 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 	u16 push_vid = 0;
 	u8 dsa_queue_count = READ_ONCE(eth->dsa_queue_count);
 
+	info.tid = dscp;
 	if (mtk_flow_get_wdma_info(odev, dest_mac, &info) == 0) {
 		mtk_foe_entry_set_wdma(eth, foe, info.wdma_idx, info.queue,
-				       info.bss, info.wcid, info.amsdu);
+				       info.bss, info.wcid, info.tid, info.amsdu);
 		if (mtk_is_netsys_v2_or_greater(eth)) {
 			switch (info.wdma_idx) {
 			case 0:
