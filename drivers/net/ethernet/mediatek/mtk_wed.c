@@ -2315,6 +2315,14 @@ mtk_wed_ppe_check(struct mtk_wed_device *dev, struct sk_buff *skb,
 }
 
 static void
+mtk_wed_ppe_drop(struct mtk_wed_device *dev, bool enable)
+{
+	u32 val = mtk_wed_is_v3_1(dev->hw) ? 0x100 : 0x2300;
+
+	mtk_ppe_drop_config(dev->hw->eth, enable ? val : 0x0);
+}
+
+static void
 mtk_wed_configure_irq(struct mtk_wed_device *dev, u32 irq_mask)
 {
 	u32 wdma_mask = FIELD_PREP(MTK_WDMA_INT_MASK_RX_DONE, GENMASK(1, 0));
@@ -3220,6 +3228,7 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
 		.irq_set_mask = mtk_wed_irq_set_mask,
 		.detach = mtk_wed_detach,
 		.ppe_check = mtk_wed_ppe_check,
+		.ppe_drop = mtk_wed_ppe_drop,
 		.get_hw_version = mtk_wed_get_hw_version,
 		.setup_tc = mtk_wed_setup_tc,
 		.start_hw_rro = mtk_wed_start_hw_rro,
