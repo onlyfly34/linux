@@ -2153,6 +2153,18 @@ u32 mtk_r32(struct mtk_eth *eth, unsigned reg);
 u32 mtk_m32(struct mtk_eth *eth, u32 mask, u32 set, unsigned int reg);
 u64 mtk_r64(struct mtk_eth *eth, unsigned reg);
 
+static inline void mtk_ppe_drop_config(struct mtk_eth *eth, u32 config)
+{
+	if (mtk_is_netsys_v1(eth))
+		return;
+
+	mtk_w32(eth, config, PSE_PPE_DROP(0));
+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
+		mtk_w32(eth, config, PSE_PPE_DROP(1));
+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
+		mtk_w32(eth, config, PSE_PPE_DROP(2));
+}
+
 static inline void mtk_pse_gdm_enable(struct mtk_eth *eth, int id, bool enable)
 {
 	u32 val;
