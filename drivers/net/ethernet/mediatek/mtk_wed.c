@@ -3023,8 +3023,7 @@ mtk_wed_irq_get(struct mtk_wed_device *dev, u32 mask)
 	u32 val, ext_mask;
 
 	if (mtk_wed_is_v3_or_greater(dev->hw))
-		ext_mask = MTK_WED_EXT_INT_STATUS_RX_DRV_COHERENT |
-			   MTK_WED_EXT_INT_STATUS_TKID_WO_PYLD;
+		ext_mask = MTK_WED_EXT_INT_STATUS_RX_DRV_COHERENT;
 	else
 		ext_mask = MTK_WED_EXT_INT_STATUS_ERROR_MASK;
 
