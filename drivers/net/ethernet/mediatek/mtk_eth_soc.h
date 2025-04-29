@@ -2175,6 +2175,18 @@ static inline void mtk_pse_gdm_enable(struct mtk_eth *eth, int id, bool enable)
 	mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_GDM_PORT(id)));
 }
 
+static inline void mtk_pse_wdma_enable(struct mtk_eth *eth, int id, bool enable)
+{
+	u32 val;
+
+	val = mtk_r32(eth, MTK_FE_GLO_CFG(PSE_WDMA_PORT(id)));
+	if (enable)
+		val &= ~MTK_FE_LINK_DOWN_P(PSE_WDMA_PORT(id));
+	else
+		val |= MTK_FE_LINK_DOWN_P(PSE_WDMA_PORT(id));
+	mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_WDMA_PORT(id)));
+}
+
 static inline void mtk_reset_event_update(struct mtk_eth *eth, u32 id)
 {
 	eth->reset.count[id]++;
