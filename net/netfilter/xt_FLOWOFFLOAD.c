@@ -563,10 +563,12 @@ xt_flowoffload_route_routing(struct sk_buff *skb, const struct nf_conn *ct,
 
 	if (route->tuple[dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH &&
 	    route->tuple[!dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH) {
-		if (nf_dev_forward_path(skb, route, ct, dir, devs))
+		if (nf_dev_forward_path(skb, route, ct, dir, devs) ||
+		    nf_dev_forward_path(skb, route, ct, !dir, devs)) {
+			dst_release(route->tuple[dir].dst);
+			dst_release(route->tuple[!dir].dst);
 			return -ENOENT;
-		if (nf_dev_forward_path(skb, route, ct, !dir, devs))
-			return -ENOENT;
+		}
 	}
 
 	return 0;
@@ -753,6 +755,9 @@ flowoffload_tg(struct sk_buff *skb, const struct xt_action_param *par)
 
 	xt_flowoffload_check_device(table, devs[0]);
 	xt_flowoffload_check_device(table, devs[1]);
+
+	dst_release(route.tuple[dir].dst);
+	dst_release(route.tuple[!dir].dst);
 
 	return XT_CONTINUE;
 
