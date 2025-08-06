@@ -632,7 +632,7 @@ mtk_wed_amsdu_init(struct mtk_wed_device *dev)
 
 	if (mtk_wed_is_v3(dev->hw)) {
 		/* init all sta parameter */
-		wed_w32(dev, MTK_WED_AMSDU_STA_INFO_INIT, MTK_WED_AMSDU_STA_RMVL |
+		wed_w32(dev, MTK_WED_AMSDU_STA_INFO_INIT,
 			MTK_WED_AMSDU_STA_WTBL_HDRT_MODE |
 			FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_LEN,
 				   dev->wlan.amsdu_max_len >> 8) |
