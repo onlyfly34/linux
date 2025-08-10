@@ -76,9 +76,9 @@
 			record-size = <0x1000>;
 		};
 
-		/* 192 KiB reserved for ARM Trusted Firmware (BL31) */
+		/* 256 KiB reserved for ARM Trusted Firmware (BL31 + BL32) */
 		secmon_reserved: secmon@43000000 {
-			reg = <0 0x43000000 0 0x30000>;
+			reg = <0 0x43000000 0 0x40000>;
 			no-map;
 		};
 
