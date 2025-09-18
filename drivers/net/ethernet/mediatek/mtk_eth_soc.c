@@ -750,18 +750,6 @@ init_err:
 		mac->id, phy_modes(state->interface), err);
 }
 
-static int mtk_mac_prepare(struct phylink_config *config, unsigned int mode,
-			   phy_interface_t interface)
-{
-	struct mtk_mac *mac = container_of(config, struct mtk_mac,
-					   phylink_config);
-
-	if (mac->pextp && mac->interface != interface)
-		phy_reset(mac->pextp);
-
-	return 0;
-}
-
 static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
 			  phy_interface_t interface)
 {
@@ -769,10 +757,6 @@ static int mtk_mac_finish(struct phylink_config *config, unsigned int mode,
 					   phylink_config);
 	struct mtk_eth *eth = mac->hw;
 	u32 mcr_cur, mcr_new;
-
-	/* Setup PMA/PMD */
-	if (mac->pextp)
-		phy_set_mode_ext(mac->pextp, PHY_MODE_ETHERNET, interface);
 
 	/* Enable SGMII */
 	if (interface == PHY_INTERFACE_MODE_SGMII ||
@@ -1003,15 +987,11 @@ static void mtk_mac_link_up(struct phylink_config *config,
 		mtk_gdm_mac_link_up(mac, phy, mode, interface, speed, duplex,
 				    tx_pause, rx_pause);
 
-	/* Repeat pextp setup to tune link */
-	if (mac->pextp)
-		phy_set_mode_ext(mac->pextp, PHY_MODE_ETHERNET, interface);
 }
 
 static const struct phylink_mac_ops mtk_phylink_ops = {
 	.mac_select_pcs = mtk_mac_select_pcs,
 	.mac_config = mtk_mac_config,
-	.mac_prepare = mtk_mac_prepare,
 	.mac_finish = mtk_mac_finish,
 	.mac_link_down = mtk_mac_link_down,
 	.mac_link_up = mtk_mac_link_up,
@@ -3831,9 +3811,6 @@ static int mtk_open(struct net_device *dev)
 
 	ppe_num = eth->soc->ppe_num;
 
-	if (mac->pextp)
-		phy_power_on(mac->pextp);
-
 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
 	if (err) {
 		netdev_err(dev, "%s: could not attach PHY: %d\n", __func__,
@@ -3984,9 +3961,6 @@ static int mtk_stop(struct net_device *dev)
 
 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
 		mtk_ppe_stop(eth->ppe[i]);
-
-	if (mac->pextp)
-		phy_power_off(mac->pextp);
 
 	return 0;
 }
@@ -5226,18 +5200,6 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
 					PTR_ERR(mac->usxgmii_pcs));
 
 			err = PTR_ERR(mac->usxgmii_pcs);
-			goto free_netdev;
-		}
-	}
-
-	if (mtk_is_netsys_v3_or_greater(eth) && (mac->sgmii_pcs || mac->usxgmii_pcs)) {
-		mac->pextp = devm_of_phy_optional_get(eth->dev, mac->of_node, NULL);
-		if (IS_ERR(mac->pextp)) {
-			if (PTR_ERR(mac->pextp) != -EPROBE_DEFER)
-				dev_err(eth->dev, "cannot get PHY, error %ld\n",
-					PTR_ERR(mac->pextp));
-
-			err = PTR_ERR(mac->pextp);
 			goto free_netdev;
 		}
 	}
