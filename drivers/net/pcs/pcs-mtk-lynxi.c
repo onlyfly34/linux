@@ -142,28 +142,18 @@ static void mtk_pcs_lynxi_get_state(struct phylink_pcs *pcs,
 				    struct phylink_link_state *state)
 {
 	struct mtk_pcs_lynxi *mpcs = pcs_to_mtk_pcs_lynxi(pcs);
-	unsigned int bm, bmsr, adv;
+	unsigned int bm, adv;
 
 	/* Read the BMSR and LPA */
 	if (regmap_read(mpcs->regmap, SGMSYS_PCS_CONTROL_1, &bm) ||
 	    regmap_read(mpcs->regmap, SGMSYS_PCS_ADVERTISE, &adv)) {
-		state->link = false;
-		return;
-	}
-
-	bmsr = FIELD_GET(SGMII_BMSR, bm);
-
-	if (state->interface == PHY_INTERFACE_MODE_2500BASEX) {
-		state->link = !!(bmsr & BMSR_LSTATUS);
-		state->an_complete = !!(bmsr & BMSR_ANEGCOMPLETE);
-		state->speed = SPEED_2500;
-		state->duplex = DUPLEX_FULL;
-
+		state.link = false;
 		return;
 	}
 
 	phylink_mii_c22_pcs_decode_state(state, neg_mode,
-					 bmsr, FIELD_GET(SGMII_LPA, adv));
+					 FIELD_GET(SGMII_BMSR, bm),
+					 FIELD_GET(SGMII_LPA, adv));
 
 	/* Continuously repeat re-configuration sequence until link comes up */
 	if (!state->link) {
@@ -272,8 +262,8 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 	/* Update the sgmsys mode register */
 	regmap_update_bits(mpcs->regmap, SGMSYS_SGMII_MODE,
 			   SGMII_TRXBUF_THR_MASK |
-			   SGMII_REMOTE_FAULT_DIS | SGMII_SPEED_DUPLEX_AN |
-			   SGMII_IF_MODE_SGMII,
+			   SGMII_REMOTE_FAULT_DIS | SGMII_DUPLEX_HALF |
+			   SGMII_SPEED_DUPLEX_AN | SGMII_IF_MODE_SGMII,
 			   SGMII_TRXBUF_THR(trxbuf_thr) | sgm_mode);
 
 	/* Update the BMCR */
