@@ -1452,7 +1452,6 @@ struct mtk_mac {
 	struct phylink_config		phylink_config;
 	struct phylink_pcs		*sgmii_pcs;
 	struct phylink_pcs		*usxgmii_pcs;
-	struct phy			*pextp;
 	struct mtk_eth			*hw;
 	struct mtk_hw_stats		*hw_stats;
 	__be32				hwlro_ip[MTK_MAX_LRO_IP_CNT];
