@@ -785,10 +785,9 @@ static void mtk_mac_link_down(struct phylink_config *config, unsigned int mode,
 
 	if (!mtk_interface_mode_is_xgmii(interface)) {
 		mtk_m32(mac->hw, MAC_MCR_TX_EN | MAC_MCR_RX_EN | MAC_MCR_FORCE_LINK, 0, MTK_MAC_MCR(mac->id));
-		if (mtk_is_netsys_v3_or_greater(mac->hw))
-			mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id), 0, MTK_XGMAC_STS(mac->id));
 	} else if (mtk_is_netsys_v3_or_greater(mac->hw) && mac->id != MTK_GMAC1_ID) {
 		mtk_m32(mac->hw, XMAC_MCR_TRX_DISABLE, XMAC_MCR_TRX_DISABLE, MTK_XMAC_MCR(mac->id));
+		mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id), 0, MTK_XGMAC_STS(mac->id));
 	}
 }
 
@@ -944,7 +943,7 @@ static void mtk_xgdm_mac_link_up(struct mtk_mac *mac,
 				 unsigned int mode, phy_interface_t interface,
 				 int speed, int duplex, bool tx_pause, bool rx_pause)
 {
-	u32 mcr, force_link = 0;
+	u32 mcr;
 
 	if (mac->id == MTK_GMAC1_ID)
 		return;
@@ -954,10 +953,8 @@ static void mtk_xgdm_mac_link_up(struct mtk_mac *mac,
 	mdelay(20);
 	mtk_m32(mac->hw, XMAC_GLB_CNTCLR, XMAC_GLB_CNTCLR, MTK_XMAC_CNT_CTRL(mac->id));
 
-	if (mac->interface == PHY_INTERFACE_MODE_INTERNAL || mac->id == MTK_GMAC3_ID)
-		force_link = MTK_XGMAC_FORCE_LINK(mac->id);
-
-	mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id), force_link, MTK_XGMAC_STS(mac->id));
+	mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id),
+		MTK_XGMAC_FORCE_LINK(mac->id), MTK_XGMAC_STS(mac->id));
 
 	mcr = mtk_r32(mac->hw, MTK_XMAC_MCR(mac->id));
 	mcr &= ~(XMAC_MCR_FORCE_TX_FC | XMAC_MCR_FORCE_RX_FC | XMAC_MCR_TRX_DISABLE);
@@ -4455,12 +4452,25 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
 	for (i = 0; i < MTK_MAX_DEVS; i++) {
 		struct net_device *dev = eth->netdev[i];
 
-		if (!dev)
+		if (!mtk_is_netsys_v3_or_greater(eth) && i == MTK_GMAC3_ID)
 			continue;
 
+		if (dev)
+			mtk_set_mcr_max_rx(netdev_priv(dev),
+					   dev->mtu + MTK_RX_ETH_HLEN);
+
 		mtk_w32(eth, MAC_MCR_FORCE_LINK_DOWN, MTK_MAC_MCR(i));
-		mtk_set_mcr_max_rx(netdev_priv(dev),
-				   dev->mtu + MTK_RX_ETH_HLEN);
+
+		if (mtk_is_netsys_v3_or_greater(eth) && eth->soc->caps == MT7988_CAPS)
+			mtk_m32(eth, MTK_XGMAC_FORCE_MODE(i) | MTK_XGMAC_FORCE_LINK(i),
+				     MTK_XGMAC_FORCE_MODE(i), MTK_XGMAC_STS(i));
+
+		if (mtk_is_netsys_v3_or_greater(eth) && i >= MTK_GMAC2_ID) {
+			if (eth->soc->caps == MT7987_CAPS && i == MTK_GMAC3_ID)
+				continue;
+
+			mtk_m32(eth, XMAC_MCR_TRX_DISABLE, XMAC_MCR_TRX_DISABLE, MTK_XMAC_MCR(i));
+		}
 	}
 
 	/* Indicates CDM to parse the MTK special tag from CPU
