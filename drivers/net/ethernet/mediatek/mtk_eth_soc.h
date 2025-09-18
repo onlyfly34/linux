@@ -721,6 +721,7 @@ struct mtk_tx_dma_v2 {
 
 struct mtk_eth;
 struct mtk_mac;
+struct mtk_mux;
 
 struct mtk_xdp_stats {
 	u64 rx_xdp_redirect;
@@ -1377,6 +1378,7 @@ struct mtk_eth {
 	struct net_device		*dummy_dev;
 	struct net_device		*netdev[MTK_MAX_DEVS];
 	struct mtk_mac			*mac[MTK_MAX_DEVS];
+	struct mtk_mux			*mux[MTK_MAX_DEVS];
 	int				irq[MTK_FE_IRQ_NUM];
 	u32				msg_enable;
 	unsigned long			sysclk;
@@ -1462,6 +1464,28 @@ struct mtk_mac {
 	struct notifier_block		device_notifier;
 };
 
+#define MTK_MUX_CHANNELS_MAX	2
+
+/* struct mtk_mux_channel -	the structure that holds the private data about the
+ *			 Passive MUXs of the SoC
+ */
+struct mtk_mux_channel {
+	struct device_node *of_node;
+	phy_interface_t phy_mode;
+};
+
+/* struct mtk_mux -	the structure that holds the info about the Passive MUXs of the
+ *			SoC
+ */
+struct mtk_mux {
+	struct delayed_work		poll;
+	struct gpio_desc		*mod_def0_gpio;
+	struct gpio_desc		*chan_sel_gpio;
+	struct mtk_mux_channel		channels[MTK_MUX_CHANNELS_MAX];
+	struct mtk_mac			*mac;
+	unsigned int			active_channel;
+	unsigned int			sfp_connected_channel;
+};
 /* the struct describing the SoC. these are declared in the soc_xyz.c files */
 extern const struct of_device_id of_mtk_match[];
 
