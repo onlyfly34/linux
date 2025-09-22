@@ -5373,8 +5373,48 @@ static int mtk_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 	return -EOPNOTSUPP;
 }
 
+static void mt7988_esw_iomap(struct mtk_eth *eth)
+{
+	struct device_node *np;
+	void __iomem *base;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7988-switch");
+	if (!np) {
+		/* check the GSW node if the DSA node does not exist */
+		of_find_compatible_node(NULL, NULL, "mediatek,mt7988-gsw-switch");
+	}
+
+	if (np) {
+		base = of_iomap(np, 0);
+		if (IS_ERR(base)) {
+			dev_err(eth->dev, "failed to map esw base address\n");
+			goto out;
+		}
+	}
+
+	eth->esw_base = base;
+out:
+	of_node_put(np);
+}
+
+static void mt7988_esw_force_link(struct mtk_eth *eth, bool link_up)
+{
+	u32 val;
+
+	if (!eth->esw_base)
+		return;
+
+	val = __raw_readl(eth->esw_base + MT753X_PMCR_P(6));
+	if (link_up)
+		val |= PMCR_FORCE_LNK;
+	else
+		val &= ~PMCR_FORCE_LNK;
+	__raw_writel(val, eth->esw_base + MT753X_PMCR_P(6));
+}
+
 static void mtk_prepare_for_reset(struct mtk_eth *eth)
 {
+	struct mtk_mac *mac;
 	u32 val;
 	int i;
 
@@ -5393,9 +5433,23 @@ static void mtk_prepare_for_reset(struct mtk_eth *eth)
 	mtk_w32(eth, 0, MTK_FE_INT_ENABLE);
 
 	/* force link down GMAC */
-	for (i = 0; i < 2; i++) {
-		val = mtk_r32(eth, MTK_MAC_MCR(i)) & ~MAC_MCR_FORCE_LINK;
-		mtk_w32(eth, val, MTK_MAC_MCR(i));
+	for (i = 0; i < MTK_MAX_DEVS; i++) {
+		mac = eth->mac[i];
+		if (!mac)
+			continue;
+
+		if (mtk_is_netsys_v3_or_greater(eth) &&
+		    mtk_interface_mode_is_xgmii(mac->interface)) {
+			if (mac->id == MTK_GMAC1_ID)
+				mt7988_esw_force_link(eth, false);
+			else {
+				mtk_m32(eth, XMAC_MCR_TRX_DISABLE, XMAC_MCR_TRX_DISABLE,
+					MTK_XMAC_MCR(mac->id));
+				mtk_m32(eth, MTK_XGMAC_FORCE_LINK(mac->id), 0,
+					MTK_XGMAC_STS(mac->id));
+			}
+		} else
+			mtk_m32(eth, MAC_MCR_FORCE_LINK, 0, MTK_MAC_MCR(i));
 	}
 }
 
@@ -5443,6 +5497,11 @@ static void mtk_pending_work(struct work_struct *work)
 				    "Driver up/down cycle failed\n");
 			dev_close(eth->netdev[i]);
 		}
+
+		if (mtk_is_netsys_v3_or_greater(eth) &&
+		    mtk_interface_mode_is_xgmii(eth->mac[i]->interface) &&
+		    eth->mac[i]->id == MTK_GMAC1_ID)
+			mt7988_esw_force_link(eth, true);
 	}
 
 	clear_bit(MTK_RESETTING, &eth->state);
@@ -6227,6 +6286,11 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
 		}
 	}
 
+	if (mtk_is_netsys_v3_or_greater(mac->hw) &&
+	    MTK_HAS_CAPS(mac->hw->soc->caps, MTK_ESW) &&
+	    id == MTK_GMAC1_ID)
+		mt7988_esw_iomap(eth);
+
 	memset(mac->hwlro_ip, 0, sizeof(mac->hwlro_ip));
 	mac->hwlro_ip_cnt = 0;
 
@@ -6865,6 +6929,9 @@ static void mtk_remove(struct platform_device *pdev)
 	struct mtk_eth *eth = platform_get_drvdata(pdev);
 	struct mtk_mac *mac;
 	int i;
+
+	if (eth->esw_base)
+		iounmap(eth->esw_base);
 
 	/* stop all devices to make sure that dma is properly shut down */
 	for (i = 0; i < MTK_MAX_DEVS; i++) {
