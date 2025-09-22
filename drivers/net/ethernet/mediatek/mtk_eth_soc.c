@@ -825,6 +825,40 @@ static void mtk_mac_link_down(struct phylink_config *config, unsigned int mode,
 	}
 }
 
+bool mtk_shaper_is_available(struct mtk_eth *eth, int idx)
+{
+	int active = 0;
+	int i;
+
+	if (!mtk_is_netsys_v3_or_greater(eth) || idx > MTK_QDMA_NUM_QUEUES)
+		goto out;
+
+	for (i = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+		if (!atomic_read(&eth->qdma_shaper.refcnt[i]))
+			continue;
+
+		active += eth->qdma_shaper.speed[i];
+	}
+
+	if (atomic_read(&eth->qdma_shaper.refcnt[idx]) ||
+	    active + eth->qdma_shaper.speed[idx] <= eth->qdma_shaper.threshold)
+		return true;
+
+out:
+	return false;
+}
+
+void mtk_shaper_update_refcnt(struct mtk_eth *eth, int idx, bool add)
+{
+	if (!mtk_is_netsys_v3_or_greater(eth))
+		return;
+
+	if (add)
+		atomic_inc(&eth->qdma_shaper.refcnt[idx]);
+	else if (atomic_read(&eth->qdma_shaper.refcnt[idx]))
+		atomic_dec(&eth->qdma_shaper.refcnt[idx]);
+}
+
 static void mtk_set_queue_speed(struct mtk_eth *eth, unsigned int idx,
 				int speed)
 {
@@ -935,6 +969,10 @@ static void mtk_set_queue_speed(struct mtk_eth *eth, unsigned int idx,
 		}
 	}
 
+	if (speed <= SPEED_2500)
+		eth->qdma_shaper.speed[idx] = speed;
+
+out:
 	ofs = MTK_QTX_OFFSET * idx;
 	mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
 }
@@ -6657,6 +6695,7 @@ static int mtk_probe(struct platform_device *pdev)
 	spin_lock_init(&eth->tx_irq_lock);
 	spin_lock_init(&eth->rx_irq_lock);
 	spin_lock_init(&eth->dim_lock);
+	spin_lock_init(&eth->qdma_shaper.lock);
 
 	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
 	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
