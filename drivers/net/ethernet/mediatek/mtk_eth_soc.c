@@ -987,7 +987,6 @@ static void mtk_gdm_mac_link_up(struct mtk_mac *mac,
 		 MAC_MCR_FORCE_RX_FC);
 
 	/* Configure speed */
-	mac->speed = speed;
 	switch (speed) {
 	case SPEED_2500:
 	case SPEED_1000:
@@ -1073,6 +1072,7 @@ static void mtk_mac_link_up(struct phylink_config *config,
 	struct mtk_mac *mac = container_of(config, struct mtk_mac,
 					   phylink_config);
 
+	mac->speed = speed;
 	if (mtk_is_netsys_v3_or_greater(mac->hw) && mtk_interface_mode_is_xgmii(interface))
 		mtk_xgdm_mac_link_up(mac, phy, mode, interface, speed, duplex,
 				     tx_pause, rx_pause);
