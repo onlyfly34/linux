@@ -4222,35 +4222,40 @@ static int mtk_device_event(struct notifier_block *n, unsigned long event, void 
 	struct net_device *ldev;
 	struct list_head *iter;
 	struct dsa_port *dp;
+	unsigned int queue;
 
-	if (event != NETDEV_CHANGE)
+	if (event != NETDEV_CHANGE || dev->priv_flags & IFF_EBRIDGE)
 		return NOTIFY_DONE;
 
+	/* handle DSA switch devices event */
 	netdev_for_each_lower_dev(dev, ldev, iter) {
 		if (netdev_priv(ldev) == mac)
 			goto found;
 	}
 
+	/* handle non-DSA switch devices event */
+	if (netdev_priv(dev) == mac)
+		goto found;
+
 	return NOTIFY_DONE;
 
 found:
-	if (!dsa_user_dev_check(dev))
-		return NOTIFY_DONE;
-
 	if (__ethtool_get_link_ksettings(dev, &s))
 		return NOTIFY_DONE;
 
 	if (s.base.speed == 0 || s.base.speed == ((__u32)-1))
 		return NOTIFY_DONE;
 
-	dp = dsa_port_from_netdev(dev);
-	if (dp->index >= MTK_QDMA_NUM_QUEUES)
+	if (dsa_user_dev_check(dev)) {
+		dp = dsa_port_from_netdev(dev);
+		queue = dp->index + 3;
+	} else
+		queue = mac->id;
+
+	if (queue >= MTK_QDMA_NUM_QUEUES)
 		return NOTIFY_DONE;
 
-	if (mac->speed > 0 && mac->speed <= s.base.speed)
-		s.base.speed = 0;
-
-	mtk_set_queue_speed(eth, dp->index + 3, s.base.speed);
+	mtk_set_queue_speed(eth, queue, s.base.speed);
 
 	return NOTIFY_DONE;
 }
