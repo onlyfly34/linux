@@ -5379,15 +5379,10 @@ static void mtk_prepare_for_reset(struct mtk_eth *eth)
 	int i;
 
 	/* set FE PPE ports link down */
-	for (i = MTK_GMAC1_ID;
-	     i <= (mtk_is_netsys_v3_or_greater(eth) ? MTK_GMAC3_ID : MTK_GMAC2_ID);
-	     i += 2) {
-		val = mtk_r32(eth, MTK_FE_GLO_CFG(i)) | MTK_FE_LINK_DOWN_P(PSE_PPE0_PORT);
-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
-			val |= MTK_FE_LINK_DOWN_P(PSE_PPE1_PORT);
-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
-			val |= MTK_FE_LINK_DOWN_P(PSE_PPE2_PORT);
-		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
+	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
+		val = mtk_r32(eth, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
+		val |= MTK_FE_LINK_DOWN_P(PSE_PPE_PORT(i));
+		mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
 	}
 
 	/* adjust PPE configurations to prepare for reset */
@@ -5408,7 +5403,6 @@ static void mtk_pending_work(struct work_struct *work)
 {
 	struct mtk_eth *eth = container_of(work, struct mtk_eth, pending_work);
 	unsigned long restart = 0;
-	u32 val;
 	int i;
 
 	rtnl_lock();
@@ -5449,19 +5443,6 @@ static void mtk_pending_work(struct work_struct *work)
 				    "Driver up/down cycle failed\n");
 			dev_close(eth->netdev[i]);
 		}
-	}
-
-	/* set FE PPE ports link up */
-	for (i = MTK_GMAC1_ID;
-	     i <= (mtk_is_netsys_v3_or_greater(eth) ? MTK_GMAC3_ID : MTK_GMAC2_ID);
-	     i += 2) {
-		val = mtk_r32(eth, MTK_FE_GLO_CFG(i)) & ~MTK_FE_LINK_DOWN_P(PSE_PPE0_PORT);
-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
-			val &= ~MTK_FE_LINK_DOWN_P(PSE_PPE1_PORT);
-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
-			val &= ~MTK_FE_LINK_DOWN_P(PSE_PPE2_PORT);
-
-		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
 	}
 
 	clear_bit(MTK_RESETTING, &eth->state);

@@ -87,7 +87,7 @@
 #define MTK_RSS_MAX_INDIRECTION_TABLE	128
 
 /* Frame Engine Global Configuration */
-#define MTK_FE_GLO_CFG(x)	(((x) == MTK_GMAC3_ID) ? 0x24 : 0x00)
+#define MTK_FE_GLO_CFG(x)	(((x) >= 8) ? 0x24 : 0x00)
 #define MTK_FE_LINK_DOWN_P(x)	BIT(((x) + 8) % 16)
 
 /* Frame Engine Global Reset Register */
@@ -1004,6 +1004,9 @@ enum mtk_pse_port {
 
 #define PSE_GDM_PORT(x)		(((x) == 0) ? PSE_GDM1_PORT : \
 				 ((x) == 1) ? PSE_GDM2_PORT : PSE_GDM3_PORT)
+
+#define PSE_PPE_PORT(x)		(((x) == 0) ? PSE_PPE0_PORT : \
+				 ((x) == 1) ? PSE_PPE1_PORT : PSE_PPE2_PORT)
 
 #define PSE_WDMA_PORT(x)	(((x) == 0) ? PSE_WDMA0_PORT : \
 				 ((x) == 1) ? PSE_WDMA1_PORT : PSE_WDMA2_PORT)
