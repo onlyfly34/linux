@@ -27,6 +27,7 @@
 #define MTK_DSA_PORT_MASK	GENMASK(2, 0)
 
 #define MTK_QDMA_NUM_QUEUES	16
+#define MTK_QDMA_QUEUE_MASK	(MTK_QDMA_NUM_QUEUES - 1)
 #define MTK_QDMA_PAGE_SIZE	2048
 #define MTK_MAX_RX_LENGTH	1536
 #define MTK_MAX_RX_LENGTH_2K	2048
@@ -1163,6 +1164,20 @@ struct mtk_qdma_params {
 	u32	tx_sch[2];
 };
 
+/* struct mtk_qdma_shaper -	This is the structure holding parameters
+				for the PPPQ
+ * @refcnt:			The elements are used to record the
+				reference count for the Tx Queue
+ * @speed:			The elements are used to record the
+				maximum rate limit for the Tx Queue
+ */
+struct mtk_qdma_shaper {
+	spinlock_t	lock;
+	atomic_t	refcnt[MTK_QDMA_NUM_QUEUES];
+	u32		speed[MTK_QDMA_NUM_QUEUES];
+	u32		threshold;
+};
+
 enum mkt_eth_capabilities {
 	MTK_RGMII_BIT = 0,
 	MTK_TRGMII_BIT,
@@ -1571,6 +1586,7 @@ struct mtk_eth {
 	struct mtk_napi			rx_napi[MTK_RX_NAPI_NUM];
 	struct mtk_rss_params		rss_params;
 	struct mtk_qdma_params		qdma_params;
+	struct mtk_qdma_shaper		qdma_shaper;
 	struct clk			*clks[MTK_CLK_MAX];
 
 	struct mii_bus			*mii_bus;
@@ -1823,5 +1839,7 @@ int mtk_flow_offload_cmd(struct mtk_eth *eth, struct flow_cls_offload *cls,
 void mtk_flow_offload_cleanup(struct mtk_eth *eth, struct list_head *list);
 void mtk_eth_set_dma_device(struct mtk_eth *eth, struct device *dma_dev);
 
+bool mtk_shaper_is_available(struct mtk_eth *eth, int idx);
+void mtk_shaper_update_refcnt(struct mtk_eth *eth, int idx, bool add);
 
 #endif /* MTK_ETH_H */
