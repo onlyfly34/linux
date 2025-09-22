@@ -5412,6 +5412,54 @@ static void mt7988_esw_force_link(struct mtk_eth *eth, bool link_up)
 	__raw_writel(val, eth->esw_base + MT753X_PMCR_P(6));
 }
 
+static void mtk_save_qdma_cfg(struct mtk_eth *eth)
+{
+	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+	struct mtk_qdma_params *params = &eth->qdma_params;
+	int i;
+
+	for (i = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+		mtk_w32(eth, (i / MTK_QTX_PER_PAGE), reg_map->qdma.page);
+
+		params->qtx_cfg[i] =
+			mtk_r32(eth, reg_map->qdma.qtx_cfg +
+				(i % MTK_QTX_PER_PAGE) * MTK_QTX_OFFSET);
+		params->qtx_sch[i] =
+			mtk_r32(eth, reg_map->qdma.qtx_sch +
+				(i % MTK_QTX_PER_PAGE) * MTK_QTX_OFFSET);
+	}
+	mtk_w32(eth, 0, reg_map->qdma.page);
+
+	params->tx_sch[0] = mtk_r32(eth, reg_map->qdma.tx_sch_rate);
+	if (mtk_is_netsys_v2_or_greater(eth))
+		params->tx_sch[1] =
+			mtk_r32(eth, reg_map->qdma.tx_sch_rate + 0x4);
+}
+
+static void mtk_restore_qdma_cfg(struct mtk_eth *eth)
+{
+	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+	struct mtk_qdma_params *params = &eth->qdma_params;
+	int i;
+
+	for (i = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+		mtk_w32(eth, (i / MTK_QTX_PER_PAGE), reg_map->qdma.page);
+
+		mtk_w32(eth, params->qtx_cfg[i],
+			reg_map->qdma.qtx_cfg +
+			(i % MTK_QTX_PER_PAGE) * MTK_QTX_OFFSET);
+		mtk_w32(eth, params->qtx_sch[i],
+			reg_map->qdma.qtx_sch +
+			(i % MTK_QTX_PER_PAGE) * MTK_QTX_OFFSET);
+	}
+	mtk_w32(eth, 0, reg_map->qdma.page);
+
+	mtk_w32(eth, params->tx_sch[0], reg_map->qdma.tx_sch_rate);
+	if (mtk_is_netsys_v2_or_greater(eth))
+		mtk_w32(eth, params->tx_sch[1],
+			reg_map->qdma.tx_sch_rate + 0x4);
+}
+
 static void mtk_prepare_for_reset(struct mtk_eth *eth)
 {
 	struct mtk_mac *mac;
@@ -5464,6 +5512,7 @@ static void mtk_pending_work(struct work_struct *work)
 
 	mtk_hw_dump_all(eth);
 
+	mtk_save_qdma_cfg(eth);
 	mtk_prepare_for_reset(eth);
 	mtk_wed_fe_reset();
 	/* Run again reset preliminary configuration in order to avoid any
@@ -5507,6 +5556,7 @@ static void mtk_pending_work(struct work_struct *work)
 	clear_bit(MTK_RESETTING, &eth->state);
 
 	mtk_wed_fe_reset_complete();
+	mtk_restore_qdma_cfg(eth);
 
 	rtnl_unlock();
 }
