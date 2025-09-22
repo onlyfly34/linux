@@ -180,6 +180,42 @@
 /* PSE Output Queue Threshold Register*/
 #define PSE_OQ_TH(x)		(0x160 + (((x) - 1) << 2))
 
+/* Global Memroy Interface Control Register */
+#define MTK_GLO_MEM_CTRL	0x604
+#define MTK_GLO_MEM_ADDR	GENMASK(19, 0)
+#define MTK_GLO_MEM_IDX		GENMASK(29, 20)
+#define MTK_GLO_MEM_CMD		GENMASK(31, 30)
+#define MTK_GLO_MEM_WRITE	(1)
+#define MTK_GLO_MEM_READ	(2)
+
+/* Global Memory Interface Data Register */
+#define MTK_GLO_MEM_DATA(x)	(0x608 + ((x) * 0x4))
+
+/* Global Memory Interface Index Info */
+#define MTK_LRO_MEM_IDX		(0x4)
+
+/* Global Memory Interface HW LRO CFG Info */
+#define MTK_LRO_MEM_CFG_BASE	(0)
+#define MTK_RING_MAX_AGG_CNT	GENMASK(7, 0)
+#define MTK_RING_OPMODE		GENMASK(9, 8)
+#define MTK_RING_AGE_TIME	GENMASK(15, 0)
+#define MTK_RING_MAX_AGG_TIME_V2	GENMASK(31, 16)
+#define MTK_RING_AUTO_LERAN_MODE_V2	(3)
+
+/* Global Memory Interface HW LRO Data Info */
+#define MTK_LRO_MEM_DATA_BASE	(64)
+#define MTK_LRO_DATA_DIP_IDX	GENMASK(5, 0)
+#define MTK_LRO_DATA_VLD	BIT(26)
+#define MTK_LRO_DATA_DPORT	GENMASK(15, 0)
+#define MTK_LRO_DATA_SPORT	GENMASK(31, 16)
+
+/* Global Memory Interface HW LRO DIP Info */
+#define MTK_LRO_MEM_DIP_BASE	(128)
+#define MTK_LRO_DIP_MODE	GENMASK(1, 0)
+#define MTK_LRO_DIP_INVALID	(0)
+#define MTK_LRO_DIP_IPV4	(1)
+#define MTK_LRO_DIP_IPV6	(2)
+
 /* GDM and CDM Threshold */
 #define MTK_GDM2_THRES		0x1530
 #define MTK_CDMW0_THRES		0x164c
@@ -189,7 +225,8 @@
 #define MTK_CDMM_THRES		0x165c
 
 /* PDMA HW LRO Control Registers */
-#define MTK_HW_LRO_DIP_NUM		(mtk_is_netsys_v3_or_greater(eth) ? 4 : 3)
+#define MTK_HW_LRO_DIP_NUM		(mtk_is_netsys_v3_or_greater(eth) ?	\
+					 (MTK_HAS_CAPS(eth->soc->caps, MTK_GLO_MEM_ACCESS) ? 8 : 4) : 3)
 #define MTK_HW_LRO_RING_NUM		(mtk_is_netsys_v3_or_greater(eth) ? 4 : 3)
 #define MTK_HW_LRO_RING(x)		((x) + (mtk_is_netsys_v3_or_greater(eth) ? 4 : 1))
 #define MTK_HW_LRO_IRQ(x)		((x) + (mtk_is_netsys_v3_or_greater(eth) ? 0 : 1))
@@ -1098,6 +1135,7 @@ enum mkt_eth_capabilities {
 	MTK_MUX_BIT,
 	MTK_INFRA_BIT,
 	MTK_SHARED_SGMII_BIT,
+	MTK_GLO_MEM_ACCESS_BIT,
 	MTK_HWLRO_BIT,
 	MTK_RSS_BIT,
 	MTK_SHARED_INT_BIT,
@@ -1149,6 +1187,7 @@ enum mkt_eth_capabilities {
 #define MTK_MUX			BIT_ULL(MTK_MUX_BIT)
 #define MTK_INFRA		BIT_ULL(MTK_INFRA_BIT)
 #define MTK_SHARED_SGMII	BIT_ULL(MTK_SHARED_SGMII_BIT)
+#define MTK_GLO_MEM_ACCESS	BIT_ULL(MTK_GLO_MEM_ACCESS_BIT)
 #define MTK_HWLRO		BIT_ULL(MTK_HWLRO_BIT)
 #define MTK_RSS			BIT_ULL(MTK_RSS_BIT)
 #define MTK_SHARED_INT		BIT_ULL(MTK_SHARED_INT_BIT)
@@ -1275,7 +1314,8 @@ enum mkt_eth_capabilities {
 		      MTK_GMAC2_2P5GPHY_V2 | MTK_GMAC2_SGMII | MTK_GMAC3_SGMII | \
 		      MTK_MUX_GMAC123_TO_GEPHY_SGMII | MTK_MUX_GMAC2_TO_2P5GPHY | \
 		      MTK_MUX_U3_GMAC23_TO_QPHY | MTK_U3_COPHY_V2 | \
-		      MTK_QDMA | MTK_PDMA_INT | MTK_RSS | MTK_RSTCTRL_PPE1)
+		      MTK_QDMA | MTK_PDMA_INT | MTK_RSS | MTK_HWLRO | \
+		      MTK_GLO_MEM_ACCESS | MTK_RSTCTRL_PPE1)
 
 #define MT7988_CAPS  (MTK_36BIT_DMA | MTK_GDM1_ESW | MTK_GMAC1_SGMII | \
 		      MTK_GMAC2_2P5GPHY | MTK_GMAC2_SGMII | MTK_GMAC2_USXGMII | \
