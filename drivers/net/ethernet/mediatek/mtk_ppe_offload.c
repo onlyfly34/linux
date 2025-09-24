@@ -9,6 +9,8 @@
 #include <linux/ipv6.h>
 #include <net/flow_offload.h>
 #include <net/pkt_cls.h>
+#include <net/netfilter/nf_conntrack_acct.h>
+#include <net/netfilter/nf_flow_table.h>
 #include <net/dsa.h>
 #include "mtk_eth_soc.h"
 #include "mtk_wed.h"
@@ -187,15 +189,29 @@ mtk_flow_get_dsa_port(struct net_device **dev)
 #endif
 }
 
+/* struct nf_conn::mark only exists with CONFIG_NF_CONNTRACK_MARK */
+static inline u32 mtk_flow_get_ct_mark(const struct nf_conn *ct)
+{
+#if IS_ENABLED(CONFIG_NF_CONNTRACK_MARK)
+	return READ_ONCE(ct->mark);
+#else
+	return 0;
+#endif
+}
+
 static int
 mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
-			   struct net_device *dev, const u8 *dest_mac,
+			   struct net_device *idev, struct net_device *odev,
+			   struct flow_cls_offload *f, const u8 *dest_mac,
 			   int *wed_index)
 {
+	struct net_device *odev_conduit = odev;
 	struct mtk_wdma_info info = {};
+	struct nf_conn *ct = NULL;
+	u32 ct_mark = 0;
 	int pse_port, dsa_port, queue;
 
-	if (mtk_flow_get_wdma_info(dev, dest_mac, &info) == 0) {
+	if (mtk_flow_get_wdma_info(odev, dest_mac, &info) == 0) {
 		mtk_foe_entry_set_wdma(eth, foe, info.wdma_idx, info.queue,
 				       info.bss, info.wcid, info.amsdu);
 		if (mtk_is_netsys_v2_or_greater(eth)) {
@@ -219,13 +235,13 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 		goto out;
 	}
 
-	dsa_port = mtk_flow_get_dsa_port(&dev);
+	dsa_port = mtk_flow_get_dsa_port(&odev_conduit);
 
-	if (dev == eth->netdev[0])
+	if (odev_conduit == eth->netdev[0])
 		pse_port = PSE_GDM1_PORT;
-	else if (dev == eth->netdev[1])
+	else if (odev_conduit == eth->netdev[1])
 		pse_port = PSE_GDM2_PORT;
-	else if (dev == eth->netdev[2])
+	else if (odev_conduit == eth->netdev[2])
 		pse_port = PSE_GDM3_PORT;
 	else
 		return -EOPNOTSUPP;
@@ -234,9 +250,32 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 		mtk_foe_entry_set_dsa(eth, foe, dsa_port);
 		queue = 3 + dsa_port;
 	} else {
-		queue = pse_port - 1;
+		queue = (pse_port == PSE_GDM3_PORT) ? 2 : pse_port - 1;
 	}
-	mtk_foe_entry_set_queue(eth, foe, queue);
+
+	if (f->flow && f->flow->ct) {
+		ct = f->flow->ct;
+		ct_mark = mtk_flow_get_ct_mark(ct);
+	}
+
+	if (eth->qos_toggle == 2 && mtk_ppe_check_pppq_path(eth, idev, odev, dsa_port))
+		mtk_foe_entry_set_queue(eth, foe, queue);
+	else if (eth->qos_toggle == 1 || (ct_mark & MTK_QDMA_QUEUE_MASK) >= 9) {
+		u8 qos_ul_toggle;
+
+		if (eth->qos_toggle == 2)
+			qos_ul_toggle = ((ct_mark >> 16) & MTK_QDMA_QUEUE_MASK) >= 9 ? 1 : 0;
+		else
+			qos_ul_toggle = ((ct_mark >> 16) & MTK_QDMA_QUEUE_MASK) >= 1 ? 1 : 0;
+
+		if (qos_ul_toggle == 1) {
+			if (odev == eth->netdev[1])
+				mtk_foe_entry_set_queue(eth, foe, (ct_mark >> 16) & MTK_QDMA_QUEUE_MASK);
+			else
+				mtk_foe_entry_set_queue(eth, foe, ct_mark & MTK_QDMA_QUEUE_MASK);
+		} else
+			mtk_foe_entry_set_queue(eth, foe, ct_mark & MTK_QDMA_QUEUE_MASK);
+	}
 
 out:
 	mtk_foe_entry_set_pse_port(eth, foe, pse_port);
@@ -480,8 +519,8 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 	if (data.pppoe.num == 1)
 		mtk_foe_entry_set_pppoe(eth, &foe, data.pppoe.sid);
 
-	err = mtk_flow_set_output_device(eth, &foe, odev, data.eth.h_dest,
-					 &wed_index);
+	err = mtk_flow_set_output_device(eth, &foe, idev, odev, f,
+					 data.eth.h_dest, &wed_index);
 	if (err)
 		return err;
 

@@ -22,6 +22,7 @@
 #include <linux/bitfield.h>
 #include <net/page_pool/types.h>
 #include <linux/bpf_trace.h>
+#include <net/dsa.h>
 #include "mtk_ppe.h"
 #include "mtk_tnl.h"
 
@@ -1836,6 +1837,7 @@ struct mtk_eth {
 	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
 	u8				dsa_queue_count;
 
+	u8				qos_toggle;
 	u8				l4s_toggle;
 	struct mtk_ppe			*ppe[3];
 	struct rhashtable		flow_table;
@@ -2050,6 +2052,77 @@ static inline u32 mtk_get_ib2_multicast_mask(struct mtk_eth *eth)
 		return MTK_FOE_IB2_MULTICAST_V2;
 
 	return MTK_FOE_IB2_MULTICAST;
+}
+
+static inline int
+mtk_dev_link_speed(struct mtk_eth *eth, struct net_device *dev)
+{
+	struct dsa_port *dp = NULL;
+	size_t i;
+
+	if (!dev)
+		return SPEED_UNKNOWN;
+
+	if (dev->phydev)
+		return READ_ONCE(dev->phydev->speed);
+
+#if IS_ENABLED(CONFIG_NET_DSA)
+	if (dsa_user_dev_check(dev)) {
+		dp = dsa_port_from_netdev(dev);
+		if (IS_ERR(dp) || dp->index >= MTK_DSA_USER_PORT_MAX)
+			return SPEED_UNKNOWN;
+
+		dev = dsa_port_to_conduit(dp);
+	}
+#endif
+
+	for (i = 0; i < ARRAY_SIZE(eth->netdev); i++) {
+		if (dev == eth->netdev[i]) {
+			struct mtk_mac *mac = netdev_priv(dev);
+
+			return dp ? READ_ONCE(mac->dsa_port_speed[dp->index]) :
+				    READ_ONCE(mac->speed);
+		}
+	}
+
+	return SPEED_UNKNOWN;
+}
+
+/* struct net_device::ieee80211_ptr only exists with CONFIG_CFG80211_HEADERS */
+static inline bool
+mtk_dev_is_wireless(const struct net_device *dev)
+{
+#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
+	return dev && dev->ieee80211_ptr;
+#else
+	return false;
+#endif
+}
+
+static inline int
+mtk_ppe_check_pppq_path(struct mtk_eth *eth, struct net_device *idev,
+			struct net_device *odev, int dsa_port)
+{
+	bool wifi_rx = mtk_dev_is_wireless(idev);
+	int odev_speed;
+
+	if (mtk_is_netsys_v3_or_greater(eth)) {
+		odev_speed = mtk_dev_link_speed(eth, odev);
+		if (odev_speed <= 0)
+			return 0;
+
+		if (odev_speed <= SPEED_1000)
+			return 1;
+
+		if (odev_speed <= SPEED_2500 && wifi_rx)
+			return 1;
+	} else {
+		if ((dsa_port >= 0 && dsa_port <= 4) ||
+		    (dsa_port == 5 && wifi_rx))
+			return 1;
+	}
+
+	return 0;
 }
 
 static inline bool mtk_interface_mode_is_xgmii(phy_interface_t interface)
