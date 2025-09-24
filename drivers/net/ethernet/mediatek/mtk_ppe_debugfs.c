@@ -197,6 +197,62 @@ int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index)
 }
 
 static int
+mtk_ppe_internal_debugfs_read_qos(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+
+	if (eth->qos_toggle == 0)
+		pr_info("HQoS is disabled now!\n");
+	else if (eth->qos_toggle == 1)
+		pr_info("HQoS is enabled now!\n");
+	else if (eth->qos_toggle == 2)
+		pr_info("Per-port-per-queue mode is enabled!\n");
+
+	return 0;
+}
+
+static int mtk_ppe_internal_debugfs_open_qos(struct inode *inode, struct file *file)
+{
+	return single_open(file, mtk_ppe_internal_debugfs_read_qos,
+			   inode->i_private);
+}
+
+static ssize_t
+mtk_ppe_internal_debugfs_write_qos(struct file *file, const char __user *buffer,
+				   size_t count, loff_t *data)
+{
+	struct seq_file *m = file->private_data;
+	struct mtk_eth *eth = m->private;
+	char buf[8];
+	int len = count;
+
+	if ((len > 8) || copy_from_user(buf, buffer, len))
+		return -EFAULT;
+
+	if (buf[0] == '0') {
+		pr_info("HQoS is going to be disabled !\n");
+		eth->qos_toggle = 0;
+	} else if (buf[0] == '1') {
+		pr_info("HQoS mode is going to be enabled !\n");
+		eth->qos_toggle = 1;
+	} else if (buf[0] == '2') {
+		pr_info("Per-port-per-queue mode is going to be enabled !\n");
+		pr_info("PPPQ use qid 3~8 (scheduler 0).\n");
+		eth->qos_toggle = 2;
+	}
+
+	return len;
+}
+
+static const struct file_operations mtk_ppe_internal_debugfs_qos_fops = {
+	.open = mtk_ppe_internal_debugfs_open_qos,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.write = mtk_ppe_internal_debugfs_write_qos,
+	.release = single_release,
+};
+
+static int
 mtk_ppe_internal_debugfs_foe_all_show(struct seq_file *m, void *private)
 {
 	struct mtk_eth *eth = m->private;
@@ -241,6 +297,9 @@ DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_foe_bind);
 int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 {
 	struct dentry *root;
+	char name[16], name_symlink[48];
+	long i;
+	int ret = 0;
 
 	root = debugfs_create_dir("mtk_ppe", NULL);
 	if (!root)
@@ -250,6 +309,41 @@ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 			    &mtk_ppe_internal_debugfs_foe_all_fops);
 	debugfs_create_file("bind", S_IRUGO, root, eth,
 			    &mtk_ppe_internal_debugfs_foe_bind_fops);
+	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,
+			    &mtk_ppe_internal_debugfs_qos_fops);
+
+	for (i = 0; i < (mtk_is_netsys_v2_or_greater(eth) ? 4 : 2); i++) {
+		ret = snprintf(name, sizeof(name), "qdma_sch%ld", i);
+		if (ret != strlen(name)) {
+			ret = -ENOMEM;
+			goto err;
+		}
+		ret = snprintf(name_symlink, sizeof(name_symlink),
+			       "/sys/kernel/debug/mtketh/qdma_sch%ld", i);
+		if (ret != strlen(name_symlink)) {
+			ret = -ENOMEM;
+			goto err;
+		}
+		debugfs_create_symlink(name, root, name_symlink);
+	}
+
+	for (i = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+		ret = snprintf(name, sizeof(name), "qdma_txq%ld", i);
+		if (ret != strlen(name)) {
+			ret = -ENOMEM;
+			goto err;
+		}
+		ret = snprintf(name_symlink, sizeof(name_symlink),
+			       "/sys/kernel/debug/mtketh/qdma_txq%ld", i);
+		if (ret != strlen(name_symlink)) {
+			ret = -ENOMEM;
+			goto err;
+		}
+		debugfs_create_symlink(name, root, name_symlink);
+	}
 
 	return 0;
+
+err:
+	return ret;
 }
