@@ -207,6 +207,8 @@ mtk_ppe_internal_debugfs_read_qos(struct seq_file *m, void *private)
 		pr_info("HQoS is enabled now!\n");
 	else if (eth->qos_toggle == 2)
 		pr_info("Per-port-per-queue mode is enabled!\n");
+	else if (eth->qos_toggle == 3)
+		pr_info("Adaptive Per-port-per-queue mode is enabled!\n");
 
 	return 0;
 }
@@ -239,6 +241,11 @@ mtk_ppe_internal_debugfs_write_qos(struct file *file, const char __user *buffer,
 		pr_info("Per-port-per-queue mode is going to be enabled !\n");
 		pr_info("PPPQ use qid 3~14 (scheduler 0).\n");
 		eth->qos_toggle = 2;
+	} else if (buf[0] == '3') {
+		pr_info("Adaptive Per-port-per-queue mode is going to be enabled !\n");
+		pr_info("PPPQ use qid 3~14 (scheduler 0).\n");
+		eth->qos_toggle = 3;
+		eth->qdma_shaper.threshold = 6000;
 	}
 
 	return len;
