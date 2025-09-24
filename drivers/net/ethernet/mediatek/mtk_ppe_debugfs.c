@@ -126,6 +126,8 @@ mtk_ppe_debugfs_foe_show(struct seq_file *m, void *private, bool bind)
 			break;
 		}
 
+		seq_printf(m, " ppe=%d", ppe->index);
+
 		seq_printf(m, " orig=");
 		mtk_print_addr_info(m, &ai);
 
@@ -190,6 +192,64 @@ int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index)
 	root = debugfs_create_dir(ppe->dirname, NULL);
 	debugfs_create_file("entries", S_IRUGO, root, ppe, &mtk_ppe_debugfs_foe_all_fops);
 	debugfs_create_file("bind", S_IRUGO, root, ppe, &mtk_ppe_debugfs_foe_bind_fops);
+
+	return 0;
+}
+
+static int
+mtk_ppe_internal_debugfs_foe_all_show(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+	void *backup;
+	int i;
+
+	backup = m->private;
+	for (i = 0; i < eth->soc->ppe_num; i++) {
+		if (!eth->ppe[i])
+			continue;
+
+		m->private = eth->ppe[i];
+		mtk_ppe_debugfs_foe_show(m, private, false);
+	}
+	m->private = backup;
+
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_foe_all);
+
+static int
+mtk_ppe_internal_debugfs_foe_bind_show(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+	void *backup;
+	int i;
+
+	backup = m->private;
+	for (i = 0; i < eth->soc->ppe_num; i++) {
+		if (!eth->ppe[i])
+			continue;
+
+		m->private = eth->ppe[i];
+		mtk_ppe_debugfs_foe_show(m, private, true);
+	}
+	m->private = backup;
+
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_foe_bind);
+
+int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
+{
+	struct dentry *root;
+
+	root = debugfs_create_dir("mtk_ppe", NULL);
+	if (!root)
+		return -ENOMEM;
+
+	debugfs_create_file("entries", S_IRUGO, root, eth,
+			    &mtk_ppe_internal_debugfs_foe_all_fops);
+	debugfs_create_file("bind", S_IRUGO, root, eth,
+			    &mtk_ppe_internal_debugfs_foe_bind_fops);
 
 	return 0;
 }
