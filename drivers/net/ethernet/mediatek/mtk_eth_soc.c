@@ -7202,6 +7202,10 @@ static int mtk_probe(struct platform_device *pdev)
 			if (err)
 				goto err_deinit_ppe;
 		}
+
+		err = mtk_ppe_internal_debugfs_init(eth);
+		if (err)
+			goto err_deinit_ppe;
 	}
 
 	/* we run 2 devices on the same DMA ring so we need a dummy device
