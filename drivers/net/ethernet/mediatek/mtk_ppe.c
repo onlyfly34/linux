@@ -905,6 +905,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_eth *eth, void __iomem *base, int index)
 	ppe->base = base;
 	ppe->eth = eth;
 	ppe->dev = dev;
+	ppe->index = index;
 	ppe->version = eth->soc->offload_version;
 	ppe->accounting = accounting;
 
