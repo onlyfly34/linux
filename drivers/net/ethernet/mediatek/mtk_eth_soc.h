@@ -2036,6 +2036,14 @@ static inline u32 mtk_get_ib1_pkt_type(struct mtk_eth *eth, u32 val)
 	return FIELD_GET(MTK_FOE_IB1_PACKET_TYPE, val);
 }
 
+static inline u32 mtk_get_ib1_sp(struct mtk_eth *eth, struct mtk_foe_entry *foe)
+{
+	if (mtk_is_netsys_v2_or_greater(eth))
+		return FIELD_GET(MTK_FOE_IB1_BIND_SRC_PORT_V2, foe->ib1);
+
+	return 0;
+}
+
 static inline u32 mtk_get_ib2_multicast_mask(struct mtk_eth *eth)
 {
 	if (mtk_is_netsys_v2_or_greater(eth))
