@@ -375,8 +375,11 @@ static int nft_flow_route_routing(const struct nft_pktinfo *pkt,
 	if (route->tuple[dir].xmit_type	== FLOW_OFFLOAD_XMIT_NEIGH &&
 	    route->tuple[!dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH) {
 		if (nft_dev_forward_path(pkt, route, ct, dir, ft) ||
-		    nft_dev_forward_path(pkt, route, ct, !dir, ft))
-		    return -ENOENT;
+		    nft_dev_forward_path(pkt, route, ct, !dir, ft)) {
+			dst_release(route->tuple[dir].dst);
+			dst_release(route->tuple[!dir].dst);
+			return -ENOENT;
+		}
 	}
 
 	return 0;
@@ -586,6 +589,9 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 	ret = flow_offload_add(flowtable, flow);
 	if (ret < 0)
 		goto err_flow_add;
+
+	dst_release(route.tuple[dir].dst);
+	dst_release(route.tuple[!dir].dst);
 
 	return;
 
