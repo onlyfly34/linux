@@ -695,16 +695,29 @@ __mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
 
 	if (entry->hash != 0xffff && set_state) {
 		struct mtk_foe_entry *hwe = mtk_foe_get_entry(ppe, entry->hash);
+		int queue;
+		u32 *ib2;
 
 		state = FIELD_GET(MTK_FOE_IB1_STATE, hwe->ib1);
+
+		if (mtk_is_netsys_v3_or_greater(ppe->eth) && ppe->eth->qos_toggle == 3) {
+			ib2 = mtk_foe_entry_ib2(ppe->eth, &entry->data);
+			if (*ib2 & MTK_FOE_IB2_PSE_QOS_V2) {
+				queue = mtk_foe_entry_get_queue(ppe->eth, &entry->data);
+				spin_lock(&ppe->eth->qdma_shaper.lock);
+				mtk_shaper_update_refcnt(ppe->eth, queue, false);
+				spin_unlock(&ppe->eth->qdma_shaper.lock);
+			}
+		}
 
 		hwe->ib1 &= ~MTK_FOE_IB1_STATE;
 		hwe->ib1 |= FIELD_PREP(MTK_FOE_IB1_STATE, MTK_FOE_STATE_INVALID);
 		dma_wmb();
 		if (state == MTK_FOE_STATE_BIND)
 			mtk_ppe_cache_clear(ppe);
+
+		entry->hash = 0xffff;
 	}
-	entry->hash = 0xffff;
 
 	if (entry->type != MTK_FLOW_TYPE_L2_SUBFLOW)
 		return;
@@ -825,7 +838,8 @@ __mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_foe_entry *entry,
 	struct mtk_eth *eth = ppe->eth;
 	u16 timestamp = mtk_eth_timestamp(eth);
 	struct mtk_foe_entry *hwe;
-	u32 val;
+	u32 val, *ib2;
+	int queue;
 
 	hwe = mtk_foe_get_entry(ppe, hash);
 
@@ -840,6 +854,21 @@ __mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_foe_entry *entry,
 		entry->ib1 &= ~MTK_FOE_IB1_BIND_TIMESTAMP;
 		entry->ib1 |= FIELD_PREP(MTK_FOE_IB1_BIND_TIMESTAMP,
 					 timestamp);
+	}
+
+	if (mtk_is_netsys_v3_or_greater(ppe->eth) && ppe->eth->qos_toggle == 3) {
+		ib2 = mtk_foe_entry_ib2(ppe->eth, entry);
+		if (*ib2 & MTK_FOE_IB2_PSE_QOS_V2) {
+			queue = mtk_foe_entry_get_queue(ppe->eth, entry);
+			spin_lock(&ppe->eth->qdma_shaper.lock);
+			if (mtk_shaper_is_available(ppe->eth, queue))
+				mtk_shaper_update_refcnt(ppe->eth, queue, true);
+			else {
+				/* Switch back to non-shaper path */
+				*ib2 &= ~(MTK_FOE_IB2_PSE_QOS_V2 | MTK_FOE_IB2_QID_V2);
+			}
+			spin_unlock(&ppe->eth->qdma_shaper.lock);
+		}
 	}
 
 	memcpy(&hwe->data, &entry->data, eth->soc->foe_entry_size - sizeof(hwe->ib1));

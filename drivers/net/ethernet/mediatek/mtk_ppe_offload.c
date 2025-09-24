@@ -341,7 +341,8 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 		ct_mark = mtk_flow_get_ct_mark(ct);
 	}
 
-	if (eth->qos_toggle == 2 && mtk_ppe_check_pppq_path(eth, idev, odev, dsa_port)) {
+	if ((eth->qos_toggle == 2 || eth->qos_toggle == 3) &&
+	    mtk_ppe_check_pppq_path(eth, idev, odev, dsa_port)) {
 		if ((dsa_port >= 0) && ct && nf_ct_protonum(ct) == IPPROTO_TCP) {
 			/* Dispatch the IPv4/IPv6 TCP Ack packets to the high-priority
 			 * queue, assuming they are less than 64 bytes.
