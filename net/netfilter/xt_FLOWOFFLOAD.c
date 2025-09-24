@@ -15,6 +15,7 @@
 #include <net/netfilter/nf_conntrack_extend.h>
 #include <net/netfilter/nf_conntrack_helper.h>
 #include <net/netfilter/nf_flow_table.h>
+#include "../bridge/br_private.h"
 
 struct xt_flowoffload_hook {
 	struct hlist_node list;
@@ -253,6 +254,45 @@ xt_flowoffload_skip(struct sk_buff *skb, int family)
 	return false;
 }
 
+static u16 xt_flowoffload_get_vlan_id(struct net_bridge_port *port, struct sk_buff *skb)
+{
+	u16 vlan_id = 0;
+
+	if (!port || !br_opt_get(port->br, BROPT_VLAN_ENABLED))
+		return 0;
+
+	if (skb_vlan_tag_present(skb))
+		vlan_id = skb_vlan_tag_get_id(skb);
+	else
+		br_vlan_get_pvid_rcu(skb->dev, &vlan_id);
+
+	return vlan_id;
+}
+
+static bool xt_flowoffload_is_bridging(struct sk_buff *skb)
+{
+	struct net_bridge_port *port;
+	unsigned char *dmac = eth_hdr(skb)->h_dest;
+	bool bridging = false;
+	u16 vlan_id;
+
+	if (!netif_is_bridge_port(skb->dev))
+		return false;
+
+	rcu_read_lock();
+	port = br_port_get_rcu(skb->dev);
+	if (port) {
+		vlan_id = xt_flowoffload_get_vlan_id(port, skb);
+
+		/* lookup fdb entry */
+		if (br_fdb_find_rcu(port->br, dmac, vlan_id))
+			bridging = true;
+	}
+	rcu_read_unlock();
+
+	return bridging;
+}
+
 static enum flow_offload_xmit_type nf_xmit_type(struct dst_entry *dst)
 {
 	if (dst_xfrm(dst))
@@ -292,12 +332,12 @@ static void nf_dev_path_info(const struct net_device_path_stack *stack,
 
 	for (i = 0; i < stack->num_paths; i++) {
 		path = &stack->path[i];
+		info->indev = path->dev;
 		switch (path->type) {
 		case DEV_PATH_ETHERNET:
 		case DEV_PATH_DSA:
 		case DEV_PATH_VLAN:
 		case DEV_PATH_PPPOE:
-			info->indev = path->dev;
 			if (is_zero_ether_addr(info->h_source))
 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
 
@@ -335,14 +375,14 @@ static void nf_dev_path_info(const struct net_device_path_stack *stack,
 				info->num_encaps++;
 				break;
 			case DEV_PATH_BR_VLAN_UNTAG:
-				info->num_encaps--;
+				if (info->num_encaps > 0)
+					info->num_encaps--;
 				break;
 			case DEV_PATH_BR_VLAN_KEEP:
 				break;
 			}
 			break;
 		default:
-			info->indev = NULL;
 			break;
 		}
 	}
@@ -355,11 +395,12 @@ static void nf_dev_path_info(const struct net_device_path_stack *stack,
 		info->xmit_type = FLOW_OFFLOAD_XMIT_DIRECT;
 }
 
-static int nf_dev_fill_forward_path(const struct nf_flow_route *route,
-				     const struct dst_entry *dst_cache,
-				     const struct nf_conn *ct,
-				     enum ip_conntrack_dir dir, u8 *ha,
-				     struct net_device_path_stack *stack)
+static int nf_dev_fill_forward_path(struct net_device_path_ctx *ctx,
+				    const struct nf_flow_route *route,
+				    const struct dst_entry *dst_cache,
+				    const struct nf_conn *ct,
+				    enum ip_conntrack_dir dir, u8 *ha,
+				    struct net_device_path_stack *stack)
 {
 	const void *daddr = &ct->tuplehash[!dir].tuple.src.u3;
 	struct net_device *dev = dst_cache->dev;
@@ -367,6 +408,9 @@ static int nf_dev_fill_forward_path(const struct nf_flow_route *route,
 	u8 nud_state;
 
 	if (!nf_is_valid_ether_device(dev))
+		goto out;
+
+	if (!is_zero_ether_addr(ha))
 		goto out;
 
 	n = dst_neigh_lookup(dst_cache, daddr);
@@ -383,26 +427,67 @@ static int nf_dev_fill_forward_path(const struct nf_flow_route *route,
 		return -1;
 
 out:
-	return dev_fill_forward_path(dev, ha, stack);
+	return __dev_fill_forward_path(ctx, ha, stack);
 }
 
-static void nf_dev_forward_path(struct nf_flow_route *route,
-				const struct nf_conn *ct,
-				enum ip_conntrack_dir dir,
-				struct net_device **devs)
+static void xt_flowoffload_br_vlan_dev_fill_forward_path(struct sk_buff *skb,
+							 struct net_device_path_ctx *ctx)
+{
+	struct net_bridge_port *port;
+	u16 vlan_id;
+
+	rcu_read_lock();
+	port = br_port_get_rcu(skb->dev);
+	if (port) {
+		vlan_id = xt_flowoffload_get_vlan_id(port, skb);
+		if (vlan_id) {
+			ctx->num_vlans = 1;
+			ctx->vlan[0].id = vlan_id;
+			ctx->vlan[0].proto = port->br->vlan_proto;
+		}
+	}
+	rcu_read_unlock();
+}
+
+static int nf_dev_forward_path(struct sk_buff *skb,
+			       struct nf_flow_route *route,
+			       const struct nf_conn *ct,
+			       enum ip_conntrack_dir dir,
+			       struct net_device **devs)
 {
 	const struct dst_entry *dst = route->tuple[dir].dst;
 	struct net_device_path_stack stack;
+	struct net_device_path_ctx ctx = {
+		.dev	= dst->dev,
+	};
 	struct nf_forward_info info = {};
+	struct ethhdr *eth;
+	enum ip_conntrack_dir skb_dir;
 	unsigned char ha[ETH_ALEN];
 	int i;
 
-	if (nf_dev_fill_forward_path(route, dst, ct, dir, ha, &stack) >= 0)
+	memset(ha, 0, sizeof(ha));
+
+	if (xt_flowoffload_is_bridging(skb) && skb_mac_header_was_set(skb)) {
+		eth = eth_hdr(skb);
+		skb_dir = CTINFO2DIR(skb_get_nfct(skb) & NFCT_INFOMASK);
+		if (skb_dir != dir) {
+			memcpy(ha, eth->h_source, ETH_ALEN);
+			memcpy(info.h_source, eth->h_dest, ETH_ALEN);
+		} else {
+			memcpy(ha, eth->h_dest, ETH_ALEN);
+			memcpy(info.h_source, eth->h_source, ETH_ALEN);
+		}
+
+		xt_flowoffload_br_vlan_dev_fill_forward_path(skb, &ctx);
+	}
+
+	if (nf_dev_fill_forward_path(&ctx, route, dst, ct, dir, ha, &stack) >= 0)
 		nf_dev_path_info(&stack, &info, ha);
 
 	devs[!dir] = (struct net_device *)info.indev;
 	if (!info.indev)
-		return;
+		return -ENOENT;
 
 	route->tuple[!dir].in.ifindex = info.indev->ifindex;
 	for (i = 0; i < info.num_encaps; i++) {
@@ -419,13 +504,15 @@ static void nf_dev_forward_path(struct nf_flow_route *route,
 		route->tuple[dir].out.hw_ifindex = info.hw_outdev->ifindex;
 		route->tuple[dir].xmit_type = info.xmit_type;
 	}
+
+	return 0;
 }
 
 static int
-xt_flowoffload_route(struct sk_buff *skb, const struct nf_conn *ct,
-		     const struct xt_action_param *par,
-		     struct nf_flow_route *route, enum ip_conntrack_dir dir,
-		     struct net_device **devs)
+xt_flowoffload_route_routing(struct sk_buff *skb, const struct nf_conn *ct,
+			     const struct xt_action_param *par,
+			     struct nf_flow_route *route, enum ip_conntrack_dir dir,
+			     struct net_device **devs)
 {
 	struct dst_entry *this_dst = skb_dst(skb);
 	struct dst_entry *other_dst = NULL;
@@ -456,10 +543,78 @@ xt_flowoffload_route(struct sk_buff *skb, const struct nf_conn *ct,
 	nf_default_forward_path(route, this_dst, dir, devs);
 	nf_default_forward_path(route, other_dst, !dir, devs);
 
-	if (route->tuple[dir].xmit_type	== FLOW_OFFLOAD_XMIT_NEIGH &&
+	if (route->tuple[dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH &&
 	    route->tuple[!dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH) {
-		nf_dev_forward_path(route, ct, dir, devs);
-		nf_dev_forward_path(route, ct, !dir, devs);
+		if (nf_dev_forward_path(skb, route, ct, dir, devs))
+			return -ENOENT;
+		if (nf_dev_forward_path(skb, route, ct, !dir, devs))
+			return -ENOENT;
+	}
+
+	return 0;
+}
+
+static int
+xt_flowoffload_route_bridging(struct sk_buff *skb, const struct nf_conn *ct,
+			      const struct xt_action_param *par,
+			      struct nf_flow_route *route, enum ip_conntrack_dir dir,
+			      struct net_device **devs)
+{
+	struct dst_entry *dsts[IP_CT_DIR_MAX] = {};
+	struct net_bridge_port *port;
+	struct net_device *br_dev;
+	int i;
+
+	/* Allocate minimal dsts anchored to the bridge master device to
+	 * supply xmit_type and MTU for bridge forwarding.
+	 */
+	rcu_read_lock();
+	port = br_port_get_rcu(skb->dev);
+	if (!port) {
+		rcu_read_unlock();
+		return -ENOENT;
+	}
+	br_dev = port->br->dev;
+
+	for (i = 0; i < IP_CT_DIR_MAX; i++) {
+		switch (xt_family(par)) {
+		case NFPROTO_IPV4: {
+			struct rtable *rt;
+
+			rt = rt_dst_alloc(br_dev, 0, RTN_UNICAST, true);
+			if (rt)
+				dsts[i] = &rt->dst;
+			break;
+		}
+		case NFPROTO_IPV6: {
+			struct rt6_info *rt;
+
+			rt = ip6_dst_alloc(xt_net(par), br_dev, 0);
+			if (rt)
+				dsts[i] = &rt->dst;
+			break;
+		}
+		}
+	}
+	rcu_read_unlock();
+
+	if (!dsts[dir] || !dsts[!dir]) {
+		dst_release(dsts[dir]);
+		dst_release(dsts[!dir]);
+		return -ENOENT;
+	}
+
+	nf_default_forward_path(route, dsts[dir], dir, devs);
+	nf_default_forward_path(route, dsts[!dir], !dir, devs);
+
+	if (route->tuple[dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH &&
+	    route->tuple[!dir].xmit_type == FLOW_OFFLOAD_XMIT_NEIGH) {
+		if (nf_dev_forward_path(skb, route, ct, dir, devs) ||
+		    nf_dev_forward_path(skb, route, ct, !dir, devs)) {
+			dst_release(route->tuple[dir].dst);
+			dst_release(route->tuple[!dir].dst);
+			return -ENOENT;
+		}
 	}
 
 	return 0;
@@ -520,8 +675,13 @@ flowoffload_tg(struct sk_buff *skb, const struct xt_action_param *par)
 	if (test_and_set_bit(IPS_OFFLOAD_BIT, &ct->status))
 		return XT_CONTINUE;
 
-	if (xt_flowoffload_route(skb, ct, par, &route, dir, devs) < 0)
-		goto err_flow_route;
+	if (xt_flowoffload_is_bridging(skb)) {
+		if (xt_flowoffload_route_bridging(skb, ct, par, &route, dir, devs) < 0)
+			goto err_flow_route;
+	} else {
+		if (xt_flowoffload_route_routing(skb, ct, par, &route, dir, devs) < 0)
+			goto err_flow_route;
+	}
 
 	flow = flow_offload_alloc(ct);
 	if (!flow)
