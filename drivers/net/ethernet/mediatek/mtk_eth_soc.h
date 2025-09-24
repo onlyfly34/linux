@@ -1839,6 +1839,7 @@ struct mtk_eth {
 	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
 	u8				dsa_queue_count;
 
+	u8				dscp_toggle;
 	u8				qos_toggle;
 	u8				l4s_toggle;
 	struct mtk_ppe			*ppe[3];
