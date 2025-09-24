@@ -237,7 +237,7 @@ mtk_ppe_internal_debugfs_write_qos(struct file *file, const char __user *buffer,
 		eth->qos_toggle = 1;
 	} else if (buf[0] == '2') {
 		pr_info("Per-port-per-queue mode is going to be enabled !\n");
-		pr_info("PPPQ use qid 3~8 (scheduler 0).\n");
+		pr_info("PPPQ use qid 3~14 (scheduler 0).\n");
 		eth->qos_toggle = 2;
 	}
 
