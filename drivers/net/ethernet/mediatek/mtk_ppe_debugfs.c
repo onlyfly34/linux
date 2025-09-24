@@ -197,6 +197,56 @@ int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index)
 }
 
 static int
+mtk_ppe_internal_debugfs_read_dscp(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+
+	if (eth->dscp_toggle == 0)
+		pr_info("Keep DSCP mode is disabled now!\n");
+	else if (eth->dscp_toggle == 1)
+		pr_info("Keep DSCP mode is enabled now!\n");
+
+	return 0;
+}
+
+static int mtk_ppe_internal_debugfs_open_dscp(struct inode *inode, struct file *file)
+{
+	return single_open(file, mtk_ppe_internal_debugfs_read_dscp,
+			   inode->i_private);
+}
+
+static ssize_t
+mtk_ppe_internal_debugfs_write_dscp(struct file *file, const char __user *buffer,
+				    size_t count, loff_t *data)
+{
+	struct seq_file *m = file->private_data;
+	struct mtk_eth *eth = m->private;
+	char buf[8];
+	int len = count;
+
+	if ((len > 8) || copy_from_user(buf, buffer, len))
+		return -EFAULT;
+
+	if (buf[0] == '0') {
+		pr_info("Keep DSCP mode is going to be disabled !\n");
+		eth->dscp_toggle = 0;
+	} else if (buf[0] == '1') {
+		pr_info("Keep DSCP mode is going to be enabled !\n");
+		eth->dscp_toggle = 1;
+	}
+
+	return len;
+}
+
+static const struct file_operations mtk_ppe_internal_debugfs_dscp_fops = {
+	.open = mtk_ppe_internal_debugfs_open_dscp,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.write = mtk_ppe_internal_debugfs_write_dscp,
+	.release = single_release,
+};
+
+static int
 mtk_ppe_internal_debugfs_read_qos(struct seq_file *m, void *private)
 {
 	struct mtk_eth *eth = m->private;
@@ -316,6 +366,8 @@ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 			    &mtk_ppe_internal_debugfs_foe_all_fops);
 	debugfs_create_file("bind", S_IRUGO, root, eth,
 			    &mtk_ppe_internal_debugfs_foe_bind_fops);
+	debugfs_create_file("dscp_toggle", S_IRUGO, root, eth,
+			    &mtk_ppe_internal_debugfs_dscp_fops);
 	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,
 			    &mtk_ppe_internal_debugfs_qos_fops);
 
