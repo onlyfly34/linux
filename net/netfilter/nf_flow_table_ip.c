@@ -393,6 +393,7 @@ static int nf_flow_offload_forward(struct nf_flowtable_ctx *ctx,
 	struct flow_offload *flow;
 	unsigned int thoff, mtu;
 	struct iphdr *iph;
+	struct net *net;
 
 	dir = tuplehash->tuple.dir;
 	flow = container_of(tuplehash, struct flow_offload, tuplehash[dir]);
@@ -413,6 +414,10 @@ static int nf_flow_offload_forward(struct nf_flowtable_ctx *ctx,
 
 	if (skb_try_make_writable(skb, thoff + ctx->hdrsize))
 		return -1;
+
+	net = nf_ct_net(flow->ct);
+	if (net->ct.sysctl_qos)
+		ipv4_change_dsfield(iph, 0u, flow->tuplehash[dir].tuple.tos);
 
 	flow_offload_refresh(flow_table, flow, false);
 
@@ -677,6 +682,7 @@ static int nf_flow_offload_ipv6_forward(struct nf_flowtable_ctx *ctx,
 	struct flow_offload *flow;
 	unsigned int thoff, mtu;
 	struct ipv6hdr *ip6h;
+	struct net *net;
 
 	dir = tuplehash->tuple.dir;
 	flow = container_of(tuplehash, struct flow_offload, tuplehash[dir]);
@@ -697,6 +703,10 @@ static int nf_flow_offload_ipv6_forward(struct nf_flowtable_ctx *ctx,
 
 	if (skb_try_make_writable(skb, thoff + ctx->hdrsize))
 		return -1;
+
+	net = nf_ct_net(flow->ct);
+	if (net->ct.sysctl_qos)
+		ipv6_change_dsfield(ip6h, 0u, flow->tuplehash[dir].tuple.tos);
 
 	flow_offload_refresh(flow_table, flow, false);
 
