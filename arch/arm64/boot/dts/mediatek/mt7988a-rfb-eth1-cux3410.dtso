@@ -18,6 +18,7 @@
 		__overlay__ {
 			#address-cells = <1>;
 			#size-cells = <0>;
+			clock-frequency = <10500000>;
 
 			/* external Aquantia CUX3410 */
 			phy0: ethernet-phy@0 {
