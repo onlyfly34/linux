@@ -843,7 +843,7 @@ static int aqr113c_fill_interface_modes(struct phy_device *phydev)
 	 */
 	ret = phy_read_mmd_poll_timeout(phydev, MDIO_MMD_VEND1,
 					VEND1_GLOBAL_CFG_100M, val, val != 0,
-					1000, 100000, false);
+					1000, 200000, false);
 	if (ret)
 		return ret;
 
