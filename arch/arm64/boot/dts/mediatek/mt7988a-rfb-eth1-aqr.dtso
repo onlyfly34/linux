@@ -26,6 +26,10 @@
 				reset-gpios = <&pio 72 GPIO_ACTIVE_LOW>;
 				reset-assert-us = <100000>;
 				reset-deassert-us = <221000>;
+				eee-broken-10gt;
+				eee-broken-5gt;
+				eee-broken-2_5gt;
+				eee-broken-1000t;
 			};
 		};
 	};
