@@ -6080,8 +6080,12 @@ static int mtk_set_rxfh(struct net_device *dev, struct ethtool_rxfh_param *rxfh,
 static u16 mtk_select_queue(struct net_device *dev, struct sk_buff *skb,
 			    struct net_device *sb_dev)
 {
+	u32 mark = skb->mark & MTK_QDMA_QUEUE_MASK;
 	struct mtk_mac *mac = netdev_priv(dev);
 	unsigned int queue = 0;
+
+	if (mark > 0 && mark < dev->num_tx_queues)
+		return mark;
 
 	if (netdev_uses_dsa(dev))
 		queue = skb_get_queue_mapping(skb) + 3;
