@@ -333,6 +333,7 @@
 
 			sgmiipcs0: pcs {
 				compatible = "mediatek,mt7988-sgmii";
+				phys = <&xfi_tphy0>;
 				clocks = <&topckgen CLK_TOP_SGM_0_SEL>,
 					 <&sgmiisys0 CLK_SGM0_TX_EN>,
 					 <&sgmiisys0 CLK_SGM0_RX_EN>;
@@ -352,6 +353,7 @@
 
 			sgmiipcs1: pcs {
 				compatible = "mediatek,mt7988-sgmii";
+				phys = <&xfi_tphy1>;
 				clocks = <&topckgen CLK_TOP_SGM_1_SEL>,
 					 <&sgmiisys1 CLK_SGM1_TX_EN>,
 					 <&sgmiisys1 CLK_SGM1_RX_EN>;
@@ -364,6 +366,7 @@
 			compatible = "mediatek,mt7988-usxgmiisys";
 			reg = <0 0x10080000 0 0x1000>;
 			resets = <&watchdog 12>;
+			phys = <&xfi_tphy0>;
 			clocks = <&topckgen CLK_TOP_USXGMII_SBUS_0_SEL>;
 			#pcs-cells = <0>;
 		};
@@ -372,6 +375,7 @@
 			compatible = "mediatek,mt7988-usxgmiisys";
 			reg = <0 0x10081000 0 0x1000>;
 			resets = <&watchdog 13>;
+			phys = <&xfi_tphy1>;
 			clocks = <&topckgen CLK_TOP_USXGMII_SBUS_1_SEL>;
 			#pcs-cells = <0>;
 		};
@@ -1203,7 +1207,6 @@
 				compatible = "mediatek,eth-mac";
 				reg = <1>;
 				pcs-handle = <&sgmiipcs1>, <&usxgmiisys1>;
-				phys = <&xfi_tphy1>;
 				status = "disabled";
 			};
 
@@ -1211,7 +1214,6 @@
 				compatible = "mediatek,eth-mac";
 				reg = <2>;
 				pcs-handle = <&sgmiipcs0>, <&usxgmiisys0>;
-				phys = <&xfi_tphy0>;
 				status = "disabled";
 			};
 
