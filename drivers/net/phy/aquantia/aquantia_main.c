@@ -614,6 +614,11 @@ static int aqr107_config_init(struct phy_device *phydev)
 	ret = aqr_wait_reset_complete(phydev);
 	if (!ret)
 		aqr107_chip_info(phydev);
+	else {
+		ret = aqr_firmware_load(phydev);
+		if (ret)
+			return ret;
+	}
 
 	ret = aqr107_set_downshift(phydev, MDIO_AN_VEND_PROV_DOWNSHIFT_DFLT);
 	if (ret)
@@ -651,6 +656,11 @@ static int aqcs109_config_init(struct phy_device *phydev)
 	ret = aqr_wait_reset_complete(phydev);
 	if (!ret)
 		aqr107_chip_info(phydev);
+	else {
+		ret = aqr_firmware_load(phydev);
+		if (ret)
+			return ret;
+	}
 
 	return aqr107_set_downshift(phydev, MDIO_AN_VEND_PROV_DOWNSHIFT_DFLT);
 }
