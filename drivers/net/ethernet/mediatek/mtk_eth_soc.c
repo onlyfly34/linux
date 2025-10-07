@@ -2161,6 +2161,7 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
 		netif_tx_stop_all_queues(dev);
 		netif_err(eth, tx_queued, dev,
 			  "Tx Ring full when queue awake!\n");
+		atomic_inc(&ring->full_count);
 		spin_unlock(&eth->page_lock);
 		return NETDEV_TX_BUSY;
 	}
@@ -2206,8 +2207,10 @@ send:
 		}
 	}
 
-	if (unlikely(atomic_read(&ring->free_count) <= ring->thresh))
+	if (unlikely(atomic_read(&ring->free_count) <= ring->thresh)) {
 		netif_tx_stop_all_queues(dev);
+		atomic_inc(&ring->full_count);
+	}
 
 	spin_unlock(&eth->page_lock);
 
@@ -3057,6 +3060,7 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
 
 	ring->dma_size = ring_size;
 	atomic_set(&ring->free_count, ring_size - 2);
+	atomic_set(&ring->full_count, 0);
 	ring->next_free = ring->dma;
 	ring->last_free = (void *)txd;
 	ring->last_free_ptr = (u32)(ring->phys + TX_DESC_OFS(eth, ring_size - 1));
