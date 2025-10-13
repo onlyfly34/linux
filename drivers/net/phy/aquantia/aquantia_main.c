@@ -34,6 +34,7 @@
 #define PHY_ID_AQR813	0x31c31cb2
 #define PHY_ID_AQR112C	0x03a1b790
 #define PHY_ID_AQR112R	0x31c31d12
+#define PHY_ID_CUX3410	0x31c31dd3
 
 #define MDIO_PHYXS_VEND_IF_STATUS		0xe812
 #define MDIO_PHYXS_VEND_IF_STATUS_TYPE_MASK	GENMASK(7, 3)
@@ -181,6 +182,31 @@ static void aqr107_get_stats(struct phy_device *phydev,
 
 		data[i] = priv->sgmii_stats[i];
 	}
+}
+
+static int aqr107_config_led(struct phy_device *phydev)
+{
+	int err;
+
+	/* LED0 */
+	err = aqr_phy_led_hw_control_set(phydev, 0,
+					 BIT(TRIGGER_NETDEV_LINK_10000));
+	if (err < 0)
+		return err;
+
+	/* LED1 */
+	err = aqr_phy_led_hw_control_set(phydev, 1,
+					 BIT(TRIGGER_NETDEV_LINK_100) |
+					 BIT(TRIGGER_NETDEV_LINK_1000) |
+					 BIT(TRIGGER_NETDEV_LINK_2500) |
+					 BIT(TRIGGER_NETDEV_LINK_5000));
+	if (err < 0)
+		return err;
+
+	/* LED2 */
+	return aqr_phy_led_hw_control_set(phydev, 2,
+					 BIT(TRIGGER_NETDEV_TX) |
+					 BIT(TRIGGER_NETDEV_RX));
 }
 
 static int aqr_config_aneg(struct phy_device *phydev)
@@ -625,6 +651,10 @@ static int aqr107_config_init(struct phy_device *phydev)
 	}
 
 	ret = aqr107_set_downshift(phydev, MDIO_AN_VEND_PROV_DOWNSHIFT_DFLT);
+	if (ret)
+		return ret;
+
+	ret = aqr107_config_led(phydev);
 	if (ret)
 		return ret;
 
@@ -1293,6 +1323,31 @@ static struct phy_driver aqr_driver[] = {
 	.get_strings	= aqr107_get_strings,
 	.get_stats	= aqr107_get_stats,
 },
+{
+	PHY_ID_MATCH_MODEL(PHY_ID_CUX3410),
+	.name		= "Aquantia CUX3410",
+	.probe		= aqr107_probe,
+	.remove		= aqr107_remove,
+	.get_rate_matching = aqr107_get_rate_matching,
+	.config_init	= aqr113c_config_init,
+	.config_aneg	= aqr_config_aneg,
+	.config_intr	= aqr_config_intr,
+	.handle_interrupt	= aqr_handle_interrupt,
+	.read_status	= aqr107_read_status,
+	.get_tunable	= aqr107_get_tunable,
+	.set_tunable	= aqr107_set_tunable,
+	.suspend	= aqr107_suspend,
+	.resume		= aqr107_resume,
+	.get_sset_count = aqr107_get_sset_count,
+	.get_strings	= aqr107_get_strings,
+	.get_stats	= aqr107_get_stats,
+	.link_change_notify = aqr107_link_change_notify,
+	.led_brightness_set = aqr_phy_led_brightness_set,
+	.led_hw_is_supported = aqr_phy_led_hw_is_supported,
+	.led_hw_control_set = aqr_phy_led_hw_control_set,
+	.led_hw_control_get = aqr_phy_led_hw_control_get,
+	.led_polarity_set = aqr_phy_led_polarity_set,
+},
 };
 
 module_phy_driver(aqr_driver);
@@ -1316,6 +1371,7 @@ static const struct mdio_device_id __maybe_unused aqr_tbl[] = {
 	{ PHY_ID_MATCH_MODEL(PHY_ID_AQR813) },
 	{ PHY_ID_MATCH_MODEL(PHY_ID_AQR112C) },
 	{ PHY_ID_MATCH_MODEL(PHY_ID_AQR112R) },
+	{ PHY_ID_MATCH_MODEL(PHY_ID_CUX3410) },
 	{ }
 };
 
