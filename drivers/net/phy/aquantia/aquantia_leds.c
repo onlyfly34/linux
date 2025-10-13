@@ -110,11 +110,15 @@ int aqr_phy_led_hw_control_set(struct phy_device *phydev, u8 index,
 	if (rules & BIT(TRIGGER_NETDEV_TX))
 		val |= VEND1_GLOBAL_LED_PROV_TX_ACT;
 
+	/* Stretch activity by 100ms */
+	val |= VEND1_GLOBAL_LED_PROV_ACT_STRETCH;
+
 	return phy_modify_mmd(phydev, MDIO_MMD_VEND1, AQR_LED_PROV(index),
 			      VEND1_GLOBAL_LED_PROV_LINK_MASK |
 			      VEND1_GLOBAL_LED_PROV_FORCE_ON |
 			      VEND1_GLOBAL_LED_PROV_RX_ACT |
-			      VEND1_GLOBAL_LED_PROV_TX_ACT, val);
+			      VEND1_GLOBAL_LED_PROV_TX_ACT |
+			      VEND1_GLOBAL_LED_PROV_ACT_STRETCH, val);
 }
 
 int aqr_phy_led_active_low_set(struct phy_device *phydev, int index, bool enable)
