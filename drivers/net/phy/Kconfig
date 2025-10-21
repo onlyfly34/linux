@@ -153,6 +153,8 @@ endif # RTL8366_SMI
 
 source "drivers/net/phy/mtk/mt753x/Kconfig"
 
+source "drivers/net/phy/airoha/an8855/Kconfig"
+
 comment "MII PHY device drivers"
 
 config AS21XXX_PHY
