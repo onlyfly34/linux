@@ -812,12 +812,16 @@ static void mtk_mac_link_down(struct phylink_config *config, unsigned int mode,
 {
 	struct mtk_mac *mac = container_of(config, struct mtk_mac,
 					   phylink_config);
+	struct mtk_eth *eth = mac->hw;
 
 	if (!mtk_interface_mode_is_xgmii(interface)) {
 		mtk_m32(mac->hw, MAC_MCR_TX_EN | MAC_MCR_RX_EN | MAC_MCR_FORCE_LINK, 0, MTK_MAC_MCR(mac->id));
 	} else if (mtk_is_netsys_v3_or_greater(mac->hw) && mac->id != MTK_GMAC1_ID) {
 		mtk_m32(mac->hw, XMAC_MCR_TRX_DISABLE, XMAC_MCR_TRX_DISABLE, MTK_XMAC_MCR(mac->id));
-		mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id), 0, MTK_XGMAC_STS(mac->id));
+		if (MTK_HAS_CAPS(eth->soc->caps, MTK_XGMAC_V2))
+			mtk_m32(mac->hw, XMAC_FORCE_LINK, 0, MTK_XMAC_STS_FRC(mac->id));
+		else
+			mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id), 0, MTK_XGMAC_STS(mac->id));
 	}
 }
 
@@ -1002,6 +1006,7 @@ static void mtk_xgdm_mac_link_up(struct mtk_mac *mac,
 				 unsigned int mode, phy_interface_t interface,
 				 int speed, int duplex, bool tx_pause, bool rx_pause)
 {
+	struct mtk_eth *eth = mac->hw;
 	u32 mcr;
 
 	if (mac->id == MTK_GMAC1_ID)
@@ -1012,20 +1017,37 @@ static void mtk_xgdm_mac_link_up(struct mtk_mac *mac,
 	mdelay(20);
 	mtk_m32(mac->hw, XMAC_GLB_CNTCLR, XMAC_GLB_CNTCLR, MTK_XMAC_CNT_CTRL(mac->id));
 
-	mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id),
-		MTK_XGMAC_FORCE_LINK(mac->id), MTK_XGMAC_STS(mac->id));
+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_XGMAC_V2)) {
+		mcr = mtk_r32(mac->hw, MTK_XMAC_STS_FRC(mac->id));
+		mcr |= XMAC_FORCE_LINK;
+		mcr &= ~(XMAC_FORCE_TX_FC | XMAC_FORCE_RX_FC);
+		/* Configure pause modes -
+		 * phylink will avoid these for half duplex
+		 */
+		if (tx_pause)
+			mcr |= XMAC_FORCE_TX_FC;
+		if (rx_pause)
+			mcr |= XMAC_FORCE_RX_FC;
 
-	mcr = mtk_r32(mac->hw, MTK_XMAC_MCR(mac->id));
-	mcr &= ~(XMAC_MCR_FORCE_TX_FC | XMAC_MCR_FORCE_RX_FC | XMAC_MCR_TRX_DISABLE);
-	/* Configure pause modes -
-	 * phylink will avoid these for half duplex
-	 */
-	if (tx_pause)
-		mcr |= XMAC_MCR_FORCE_TX_FC;
-	if (rx_pause)
-		mcr |= XMAC_MCR_FORCE_RX_FC;
+		mtk_w32(mac->hw, mcr, MTK_XMAC_STS_FRC(mac->id));
 
-	mtk_w32(mac->hw, mcr, MTK_XMAC_MCR(mac->id));
+		mtk_m32(mac->hw, XMAC_MCR_TRX_DISABLE, 0, MTK_XMAC_MCR(mac->id));
+	} else {
+		mtk_m32(mac->hw, MTK_XGMAC_FORCE_LINK(mac->id),
+			MTK_XGMAC_FORCE_LINK(mac->id), MTK_XGMAC_STS(mac->id));
+
+		mcr = mtk_r32(mac->hw, MTK_XMAC_MCR(mac->id));
+		mcr &= ~(XMAC_MCR_FORCE_TX_FC | XMAC_MCR_FORCE_RX_FC | XMAC_MCR_TRX_DISABLE);
+		/* Configure pause modes -
+		 * phylink will avoid these for half duplex
+		 */
+		if (tx_pause)
+			mcr |= XMAC_MCR_FORCE_TX_FC;
+		if (rx_pause)
+			mcr |= XMAC_MCR_FORCE_RX_FC;
+
+		mtk_w32(mac->hw, mcr, MTK_XMAC_MCR(mac->id));
+	}
 }
 
 static void mtk_mac_link_up(struct phylink_config *config,
@@ -5034,6 +5056,12 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
 		if (mtk_is_netsys_v3_or_greater(eth) && i >= MTK_GMAC2_ID) {
 			if (eth->soc->caps == MT7987_CAPS && i == MTK_GMAC3_ID)
 				continue;
+
+			if (MTK_HAS_CAPS(eth->soc->caps, MTK_XGMAC_V2))
+				mtk_m32(eth, XMAC_FORCE_RX_FC_MODE | XMAC_FORCE_TX_FC_MODE |
+					     XMAC_FORCE_LINK_MODE | XMAC_FORCE_LINK,
+					     XMAC_FORCE_RX_FC_MODE | XMAC_FORCE_TX_FC_MODE |
+					     XMAC_FORCE_LINK_MODE, MTK_XMAC_STS_FRC(i));
 
 			mtk_m32(eth, XMAC_MCR_TRX_DISABLE, XMAC_MCR_TRX_DISABLE, MTK_XMAC_MCR(i));
 		}
