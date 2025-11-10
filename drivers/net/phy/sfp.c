@@ -538,6 +538,7 @@ static const struct sfp_quirk sfp_quirks[] = {
 	// Fiberstore SFP-2.5G-T and SFP-10GM-T uses Rollball protocol to talk
 	// to the PHY and needs 4 sec wait before probing the PHY.
 	SFP_QUIRK_F("FS", "SFP-2.5G-T", sfp_fixup_rollball_wait4s),
+	SFP_QUIRK_F("FS", "SFP-2.5G-T-I", sfp_fixup_rollball_wait4s),
 	SFP_QUIRK_F("FS", "SFP-10GM-T", sfp_fixup_rollball_wait4s),
 
 	// Fiberstore GPON-ONU-34-20BI can operate at 2500base-X, but report 1.2GBd
@@ -2782,11 +2783,11 @@ static void sfp_sm_main(struct sfp *sfp, unsigned int event)
 		 * clear.  Probe for the PHY and check the LOS state.
 		 */
 		ret = sfp_sm_probe_for_phy(sfp);
-		if (ret == -ENODEV) {
+		if (ret == -ENODEV || ret == -EINVAL) {
 			if (--sfp->sm_phy_retries) {
 				sfp_sm_next(sfp, SFP_S_INIT_PHY,
 					    sfp->phy_t_retry);
-				dev_dbg(sfp->dev,
+				dev_info(sfp->dev,
 					"no PHY detected, %u tries left\n",
 					sfp->sm_phy_retries);
 				break;
