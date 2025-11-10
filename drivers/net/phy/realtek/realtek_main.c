@@ -1244,22 +1244,9 @@ static int rtl822x_probe(struct phy_device *phydev)
 
 static int rtl822x_set_serdes_option_mode(struct phy_device *phydev, bool gen1)
 {
-	bool has_2500, has_sgmii;
+	bool has_2500 = true, has_sgmii = false;
 	int ret, val;
 	u16 mode;
-
-	has_2500 = test_bit(PHY_INTERFACE_MODE_2500BASEX,
-			    phydev->host_interfaces) ||
-		   phydev->interface == PHY_INTERFACE_MODE_2500BASEX;
-
-	has_sgmii = test_bit(PHY_INTERFACE_MODE_SGMII,
-			     phydev->host_interfaces) ||
-		    phydev->interface == PHY_INTERFACE_MODE_SGMII;
-
-	/* disable listening on MDIO broadcast address (0) */
-	ret = phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, 0xa430, BIT(13));
-	if (ret < 0)
-		return ret;
 
 	/* fill in possible interfaces */
 	__assign_bit(PHY_INTERFACE_MODE_2500BASEX, phydev->possible_interfaces,
@@ -2238,7 +2225,7 @@ static struct phy_driver realtek_drvs[] = {
 		.name           = "RTL8221B-VB-CG 2.5Gbps PHY (C45)",
 		.config_intr	= rtl8221b_config_intr,
 		.handle_interrupt = rtl8221b_handle_interrupt,
-		.soft_reset     = rtl822x_c45_soft_reset,
+		/*.soft_reset     = rtl822x_c45_soft_reset,*/
 		.probe		= rtl822x_probe,
 		.config_init    = rtl822xb_config_init_war,
 		.get_rate_matching = rtl822xb_get_rate_matching,
