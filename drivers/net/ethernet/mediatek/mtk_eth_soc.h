@@ -1661,11 +1661,15 @@ struct mtk_eth {
  */
 struct mtk_mac {
 	int				id;
+	unsigned int			mode;
 	phy_interface_t			interface;
 	u8				ppe_idx;
 	bool				tx_lpi_enabled;
 	u8				txidle_thd_ms;
 	int				speed;
+	int				duplex;
+	bool				tx_pause;
+	bool				rx_pause;
 	struct device_node		*of_node;
 	struct phylink			*phylink;
 	struct phylink_config		phylink_config;
