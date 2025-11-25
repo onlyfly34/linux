@@ -166,6 +166,7 @@ struct nft_forward_info {
 	u8 ingress_vlans;
 	u8 h_source[ETH_ALEN];
 	u8 h_dest[ETH_ALEN];
+	u32 priority;
 	enum flow_offload_xmit_type xmit_type;
 };
 
@@ -199,6 +200,7 @@ static void nft_dev_path_info(const struct net_device_path_stack *stack,
 {
 	const struct net_device_path *path;
 	int i;
+	u32 vlan_pcp;
 
 	memcpy(info->h_dest, ha, ETH_ALEN);
 
@@ -229,6 +231,13 @@ static void nft_dev_path_info(const struct net_device_path_stack *stack,
 				info->outdev = path->dev;
 			info->encap[info->num_encaps].id = path->encap.id;
 			info->encap[info->num_encaps].proto = path->encap.proto;
+
+			if (path->type == DEV_PATH_VLAN) {
+				vlan_pcp = vlan_dev_get_egress_qos_mask(
+						(struct net_device *)(path->dev), info->priority);
+				info->encap[info->num_encaps].id |= vlan_pcp;
+			}
+
 			info->num_encaps++;
 			if (path->type == DEV_PATH_PPPOE)
 				memcpy(info->h_dest, path->encap.h_dest, ETH_ALEN);
@@ -305,7 +314,10 @@ static int nft_dev_forward_path(const struct nft_pktinfo *pkt,
 	struct net_device_path_ctx ctx = {
 		.dev	= dst->dev,
 	};
-	struct nft_forward_info info = {};
+	struct nf_conn_qos *qos = nf_conn_qos_find(ct);
+	struct nft_forward_info info = {
+		.priority = qos ? qos->priority[dir] : pkt->skb->priority,
+	};
 	struct ethhdr *eth;
 	enum ip_conntrack_dir skb_dir;
 	unsigned char ha[ETH_ALEN];
@@ -587,6 +599,7 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 
 		qos->tos[dir].value = tos;
 		atomic64_add(1, &qos->tos[dir].counter);
+		qos->priority[dir] = pkt->skb->priority;
 
 		if (atomic64_read(&qos->tos[dir].counter) < net->ct.sysctl_qos)
 			goto out;
