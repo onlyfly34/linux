@@ -18,6 +18,7 @@ struct nf_conn_tos {
 
 struct nf_conn_qos {
 	struct nf_conn_tos	tos[IP_CT_DIR_MAX];
+	u32			priority[IP_CT_DIR_MAX];
 };
 
 static inline
