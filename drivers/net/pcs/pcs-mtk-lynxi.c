@@ -15,6 +15,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/pcs/pcs-mtk-lynxi.h>
+#include <linux/phy/phy.h>
 #include <linux/phylink.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
@@ -98,15 +99,23 @@ struct mtk_pcs_lynxi {
 	phy_interface_t		interface;
 	struct			phylink_pcs pcs;
 	u32			flags;
+	unsigned int		neg_mode;
+	__ETHTOOL_DECLARE_LINK_MODE_MASK(advertising);
 	struct reset_control	*rstc;
 	struct clk		*sgmii_sel;
 	struct clk		*sgmii_rx;
 	struct clk		*sgmii_tx;
+	struct phy		*xfi_tphy;
 	struct list_head	node;
 };
 
 static LIST_HEAD(mtk_pcs_lynxi_instances);
 static DEFINE_MUTEX(instance_mutex);
+
+static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+				phy_interface_t interface,
+				const unsigned long *advertising,
+				bool permit_pause_to_mac);
 
 static struct mtk_pcs_lynxi *pcs_to_mtk_pcs_lynxi(struct phylink_pcs *pcs)
 {
@@ -155,6 +164,13 @@ static void mtk_pcs_lynxi_get_state(struct phylink_pcs *pcs,
 
 	phylink_mii_c22_pcs_decode_state(state, neg_mode,
 					 bmsr, FIELD_GET(SGMII_LPA, adv));
+
+	/* Continuously repeat re-configuration sequence until link comes up */
+	if (!state->link) {
+		mtk_pcs_lynxi_config(pcs, neg_mode,
+				     state->interface, mpcs->advertising, false);
+	}
+}
 }
 
 static void mtk_sgmii_reset(struct mtk_pcs_lynxi *mpcs)
@@ -208,7 +224,7 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 		trxbuf_thr = 0x2111;
 	}
 
-	if (mpcs->interface != interface) {
+	if (mpcs->interface != interface || mpcs->neg_mode != neg_mode) {
 		link_timer = phylink_get_link_timer_ns(interface);
 		if (link_timer < 0)
 			return link_timer;
@@ -218,6 +234,9 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 				SGMII_PHYA_PWD);
 
 		/* Reset SGMII PCS state */
+		if (mpcs->xfi_tphy)
+			phy_reset(mpcs->xfi_tphy);
+
 		mtk_sgmii_reset(mpcs);
 		regmap_set_bits(mpcs->regmap, SGMSYS_RESERVED_0,
 				SGMII_SW_RESET);
@@ -241,6 +260,8 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 			     SGMII_LINK_TIMER_VAL(link_timer));
 
 		mpcs->interface = interface;
+		mpcs->neg_mode = neg_mode;
+		linkmode_copy(mpcs->advertising, advertising);
 		mode_changed = true;
 	}
 
@@ -270,6 +291,10 @@ static int mtk_pcs_lynxi_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 	 */
 	usleep_range(50, 100);
 	regmap_write(mpcs->regmap, SGMSYS_QPHY_PWR_STATE_CTRL, 0);
+
+	/* Setup PMA/PMD */
+	if (mode_changed)
+		phy_set_mode_ext(mpcs->xfi_tphy, PHY_MODE_ETHERNET, interface);
 
 	return changed || mode_changed;
 }
@@ -316,6 +341,9 @@ static int mtk_pcs_lynxi_enable(struct phylink_pcs *pcs)
 		clk_prepare_enable(mpcs->sgmii_tx);
 	}
 
+	if (mpcs->xfi_tphy)
+		phy_power_on(mpcs->xfi_tphy);
+
 	return 0;
 }
 
@@ -331,6 +359,9 @@ static void mtk_pcs_lynxi_disable(struct phylink_pcs *pcs)
 	}
 
 	mpcs->interface = PHY_INTERFACE_MODE_NA;
+
+	if (mpcs->xfi_tphy)
+		phy_power_off(mpcs->xfi_tphy);
 }
 
 static const struct phylink_pcs_ops mtk_pcs_lynxi_ops = {
@@ -452,6 +483,13 @@ static int mtk_pcs_lynxi_probe(struct platform_device *pdev)
 	mpcs->sgmii_tx = devm_clk_get(dev, "sgmii_tx");
 	if (IS_ERR(mpcs->sgmii_tx))
 		return PTR_ERR(mpcs->sgmii_tx);
+
+	if (of_parse_phandle(dev->of_node, "phys", 0)) {
+		mpcs->xfi_tphy = devm_of_phy_get(mpcs->dev, dev->of_node, NULL);
+		if (IS_ERR(mpcs->xfi_tphy))
+			return PTR_ERR(mpcs->xfi_tphy);
+	} else
+		mpcs->xfi_tphy = NULL;
 
 	pcs = mtk_pcs_lynxi_init(dev, regmap, (uintptr_t)of_device_get_match_data(dev),
 				 flags, mpcs);
