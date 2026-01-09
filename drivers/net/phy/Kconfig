@@ -196,6 +196,12 @@ config AIR_EN8811H_PHY
 	help
 	  Currently supports the Airoha EN8811H PHY.
 
+config AIR_EN8811H_PHY_DEBUGFS
+	bool "EN8811H debugfs support"
+	depends on AIR_EN8811H_PHY
+	help
+	  Enable creation of debugfs files for the EN8811H drivers.
+
 config AMD_PHY
 	tristate "AMD and Altima PHYs"
 	help
