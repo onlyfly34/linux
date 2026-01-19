@@ -1394,19 +1394,23 @@ static void *mtk_max_lro_buf_alloc(gfp_t gfp_mask)
 }
 
 static void *mtk_dma_ring_alloc(struct mtk_eth *eth, size_t size,
-				dma_addr_t *dma_handle, bool use_sram)
+				dma_addr_t *dma_handle, bool use_sram, bool *in_sram)
 {
-	void *dma_ring;
+	void *dma_ring = NULL;
 
 	if (use_sram && eth->sram_pool) {
 		dma_ring = (void *)gen_pool_alloc(eth->sram_pool, size);
-		if (!dma_ring)
-			return dma_ring;
-		*dma_handle = gen_pool_virt_to_phys(eth->sram_pool,
-						    (unsigned long)dma_ring);
-	} else {
+		if (dma_ring) {
+			*dma_handle = gen_pool_virt_to_phys(eth->sram_pool,
+							    (unsigned long)dma_ring);
+			*in_sram = true;
+		}
+	}
+
+	if (!dma_ring) {
 		dma_ring = dma_alloc_coherent(eth->dma_dev, size, dma_handle,
 					      GFP_KERNEL);
+		*in_sram = false;
 	}
 
 	return dma_ring;
@@ -1430,23 +1434,24 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)
 	dma_addr_t dma_addr;
 	int i, j, len;
 
-	eth->scratch_ring = mtk_dma_ring_alloc(eth, TX_DESC_OFS(eth, cnt),
-					       &eth->phy_scratch_ring, true);
+	eth->fq_ring.scratch_ring = mtk_dma_ring_alloc(eth, TX_DESC_OFS(eth, cnt),
+						       &eth->fq_ring.phy_scratch_ring, true,
+						       &eth->fq_ring.in_sram);
 
-	if (unlikely(!eth->scratch_ring))
+	if (unlikely(!eth->fq_ring.scratch_ring))
 		return -ENOMEM;
 
-	phy_ring_tail = eth->phy_scratch_ring + TX_DESC_OFS(eth, cnt - 1);
+	phy_ring_tail = eth->fq_ring.phy_scratch_ring + TX_DESC_OFS(eth, cnt - 1);
 
 	for (j = 0; j < DIV_ROUND_UP(soc->tx.fq_dma_size, MTK_FQ_DMA_LENGTH); j++) {
 		len = min_t(int, cnt - j * MTK_FQ_DMA_LENGTH, MTK_FQ_DMA_LENGTH);
-		eth->scratch_head[j] = kcalloc(len, MTK_QDMA_PAGE_SIZE, GFP_KERNEL);
+		eth->fq_ring.scratch_head[j] = kcalloc(len, MTK_QDMA_PAGE_SIZE, GFP_KERNEL);
 
-		if (unlikely(!eth->scratch_head[j]))
+		if (unlikely(!eth->fq_ring.scratch_head[j]))
 			return -ENOMEM;
 
 		dma_addr = dma_map_single(eth->dma_dev,
-					  eth->scratch_head[j], len * MTK_QDMA_PAGE_SIZE,
+					  eth->fq_ring.scratch_head[j], len * MTK_QDMA_PAGE_SIZE,
 					  DMA_FROM_DEVICE);
 
 		if (unlikely(dma_mapping_error(eth->dma_dev, dma_addr)))
@@ -1455,10 +1460,10 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)
 		for (i = 0; i < len; i++) {
 			struct mtk_tx_dma_v2 *txd;
 
-			txd = eth->scratch_ring + TX_DESC_OFS(eth, j * MTK_FQ_DMA_LENGTH + i);
+			txd = eth->fq_ring.scratch_ring + TX_DESC_OFS(eth, j * MTK_FQ_DMA_LENGTH + i);
 			txd->txd1 = dma_addr + i * MTK_QDMA_PAGE_SIZE;
 			if (j * MTK_FQ_DMA_LENGTH + i < cnt)
-				txd->txd2 = eth->phy_scratch_ring +
+				txd->txd2 = eth->fq_ring.phy_scratch_ring +
 					    TX_DESC_OFS(eth, j * MTK_FQ_DMA_LENGTH + i + 1);
 
 			txd->txd3 = TX_DMA_PLEN0(MTK_QDMA_PAGE_SIZE);
@@ -1475,7 +1480,7 @@ static int mtk_init_fq_dma(struct mtk_eth *eth)
 		}
 	}
 
-	mtk_w32(eth, eth->phy_scratch_ring, soc->reg_map->qdma.fq_head);
+	mtk_w32(eth, eth->fq_ring.phy_scratch_ring, soc->reg_map->qdma.fq_head);
 	mtk_w32(eth, phy_ring_tail, soc->reg_map->qdma.fq_tail);
 	mtk_w32(eth, (cnt << 16) | cnt, soc->reg_map->qdma.fq_count);
 	mtk_w32(eth, MTK_QDMA_PAGE_SIZE << 16, soc->reg_map->qdma.fq_blen);
@@ -2922,7 +2927,8 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
 	if (!ring->buf)
 		goto no_tx_mem;
 
-	ring->dma = mtk_dma_ring_alloc(eth, ring_size * sz, &ring->phys, true);
+	ring->dma = mtk_dma_ring_alloc(eth, ring_size * sz, &ring->phys, true,
+				       &ring->in_sram);
 	if (!ring->dma)
 		goto no_tx_mem;
 
@@ -3029,7 +3035,7 @@ static void mtk_tx_clean(struct mtk_eth *eth)
 
 	if (ring->dma) {
 		mtk_dma_ring_free(eth, TX_DESC_OFS(eth, ring->dma_size),
-				  ring->dma, ring->phys, true);
+				  ring->dma, ring->phys, ring->in_sram);
 		ring->dma = NULL;
 	}
 
@@ -3086,7 +3092,8 @@ static int mtk_rx_alloc(struct mtk_eth *eth, int ring_no, int rx_flag)
 	ring->dma = mtk_dma_ring_alloc(eth,
 				       RX_DESC_OFS(eth, rx_dma_size),
 				       &ring->phys,
-				       rx_flag == MTK_RX_FLAGS_NORMAL);
+				       rx_flag == MTK_RX_FLAGS_NORMAL,
+				       &ring->in_sram);
 	if (!ring->dma)
 		return -ENOMEM;
 
@@ -3951,15 +3958,15 @@ static void mtk_dma_free(struct mtk_eth *eth)
 			netdev_tx_reset_subqueue(eth->netdev[i], j);
 	}
 
-	if (eth->scratch_ring) {
+	if (eth->fq_ring.scratch_ring) {
 		mtk_dma_ring_free(eth, TX_DESC_OFS(eth, soc->tx.fq_dma_size),
-				  eth->scratch_ring, eth->phy_scratch_ring,
-				  true);
-		eth->scratch_ring = NULL;
-		eth->phy_scratch_ring = 0;
+				  eth->fq_ring.scratch_ring, eth->fq_ring.phy_scratch_ring,
+				  eth->fq_ring.in_sram);
+		eth->fq_ring.scratch_ring = NULL;
+		eth->fq_ring.phy_scratch_ring = 0;
 	}
 	mtk_tx_clean(eth);
-	mtk_rx_clean(eth, &eth->rx_ring[0], true);
+	mtk_rx_clean(eth, &eth->rx_ring[0], eth->rx_ring[0].in_sram);
 	mtk_rx_clean(eth, &eth->rx_ring_qdma, false);
 
 	if (eth->hwlro) {
@@ -3976,8 +3983,8 @@ static void mtk_dma_free(struct mtk_eth *eth)
 	}
 
 	for (i = 0; i < DIV_ROUND_UP(soc->tx.fq_dma_size, MTK_FQ_DMA_LENGTH); i++) {
-		kfree(eth->scratch_head[i]);
-		eth->scratch_head[i] = NULL;
+		kfree(eth->fq_ring.scratch_head[i]);
+		eth->fq_ring.scratch_head[i] = NULL;
 	}
 }
 
