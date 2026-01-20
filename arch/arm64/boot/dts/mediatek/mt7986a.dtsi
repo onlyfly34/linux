@@ -17,6 +17,14 @@
 	#address-cells = <2>;
 	#size-cells = <2>;
 
+        firmware {
+                optee {
+                        status = "okay";
+                        method = "smc";
+                        compatible = "linaro,optee-tz";
+                };
+        };
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
