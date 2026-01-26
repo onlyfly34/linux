@@ -175,6 +175,17 @@ config AIROHA_EN8801SC_PHY
 	help
 	  Currently supports the Airoha EN8801SC PHY.
 
+config AIR_AN8811HB_PHY
+	tristate "Drivers for Airoha AN8811HB 2.5G Gigabit PHY"
+	help
+	  Currently supports the Airoha AN8811HB PHY.
+
+config AIR_AN8811HB_PHY_DEBUGFS
+	bool "AN8811HB debugfs support"
+	depends on AIR_AN8811HB_PHY
+	help
+	  Enable creation of debugfs files for the AN8811HB drivers.
+
 config AIR_AN8855_PHY
 	tristate "Airoha AN8855 Internal Gigabit PHY"
 	help
