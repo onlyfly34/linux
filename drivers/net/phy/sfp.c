@@ -614,7 +614,7 @@ static bool sfp_match(const char *qs, const char *str, size_t len)
 	return !strncmp(qs, str, len);
 }
 
-static const struct sfp_quirk *sfp_lookup_quirk(const struct sfp_eeprom_id *id)
+static const struct sfp_quirk *sfp_lookup_quirk(struct sfp *sfp, const struct sfp_eeprom_id *id)
 {
 	const struct sfp_quirk *q;
 	unsigned int i;
@@ -625,8 +625,14 @@ static const struct sfp_quirk *sfp_lookup_quirk(const struct sfp_eeprom_id *id)
 
 	for (i = 0, q = sfp_quirks; i < ARRAY_SIZE(sfp_quirks); i++, q++)
 		if (sfp_match(q->vendor, id->base.vendor_name, vs) &&
-		    sfp_match(q->part, id->base.vendor_pn, ps))
+		    sfp_match(q->part, id->base.vendor_pn, ps)) {
+			dev_info(sfp->dev,
+				 "module %.*s %.*s rev %.*s has been found in the quirk list\n",
+				 (int)sizeof(id->base.vendor_name), id->base.vendor_name,
+				 (int)sizeof(id->base.vendor_pn), id->base.vendor_pn,
+				 (int)sizeof(id->base.vendor_rev), id->base.vendor_rev);
 			return q;
+	}
 
 	return NULL;
 }
@@ -1748,14 +1754,14 @@ static void sfp_hwmon_exit(struct sfp *sfp)
 /* Helpers */
 static void sfp_module_tx_disable(struct sfp *sfp)
 {
-	dev_dbg(sfp->dev, "tx disable %u -> %u\n",
+	dev_info(sfp->dev, "tx disable %u -> %u\n",
 		sfp->state & SFP_F_TX_DISABLE ? 1 : 0, 1);
 	sfp_mod_state(sfp, SFP_F_TX_DISABLE, SFP_F_TX_DISABLE);
 }
 
 static void sfp_module_tx_enable(struct sfp *sfp)
 {
-	dev_dbg(sfp->dev, "tx disable %u -> %u\n",
+	dev_info(sfp->dev, "tx disable %u -> %u\n",
 		sfp->state & SFP_F_TX_DISABLE ? 1 : 0, 0);
 	sfp_mod_state(sfp, SFP_F_TX_DISABLE, 0);
 }
@@ -1864,7 +1870,8 @@ static void sfp_sm_phy_detach(struct sfp *sfp)
 static int sfp_sm_probe_phy(struct sfp *sfp, int addr, bool is_c45)
 {
 	struct phy_device *phy;
-	int err;
+	int err, i;
+	u32 id;
 
 	phy = get_phy_device(sfp->i2c_mii, addr, is_c45);
 	if (phy == ERR_PTR(-ENODEV))
@@ -1884,6 +1891,30 @@ static int sfp_sm_probe_phy(struct sfp *sfp, int addr, bool is_c45)
 			ERR_PTR(err));
 		return err;
 	}
+
+	if (phy->is_c45) {
+		for (i = 0; i < ARRAY_SIZE(phy->c45_ids.device_ids); i++) {
+			id = phy->c45_ids.device_ids[i];
+			if (id == 0xffffffff)
+				continue;
+
+			dev_info(sfp->dev,
+				 "CL45 PHY device [0x%04x:0x%04x] found!\n",
+				 (id >> 16) & 0xffff, id & 0xffff);
+		}
+	} else {
+		id = phy->phy_id;
+		dev_info(sfp->dev,
+			 "CL22 PHY device [0x%04x:0x%04x] found!\n",
+			 (id >> 16) & 0xffff, id & 0xffff);
+	}
+
+	dev_info(sfp->dev, "CL%s PHY driver [%s] found!\n",
+		 phy->is_c45 ? "45" : "22",
+		 phy->drv ? phy->drv->name : "not");
+
+	dev_info(sfp->dev, "phy: support mode %*pb\n",
+		 __ETHTOOL_LINK_MODE_MASK_NBITS, phy->supported);
 
 	err = sfp_add_phy(sfp->sfp_bus, phy);
 	if (err) {
@@ -1967,6 +1998,9 @@ static void sfp_sm_fault(struct sfp *sfp, unsigned int next_state, bool warn)
 
 static int sfp_sm_add_mdio_bus(struct sfp *sfp)
 {
+	dev_info(sfp->dev, "probing phy device through the [%s] protocol\n",
+		 mdio_i2c_proto_type(sfp->mdio_protocol));
+
 	if (sfp->mdio_protocol != MDIO_I2C_NONE)
 		return sfp_i2c_mdiobus_create(sfp);
 
@@ -2433,7 +2467,7 @@ static int sfp_sm_mod_probe(struct sfp *sfp, bool report)
 	else
 		sfp->mdio_protocol = MDIO_I2C_NONE;
 
-	sfp->quirk = sfp_lookup_quirk(&id);
+	sfp->quirk = sfp_lookup_quirk(sfp, &id);
 
 	mutex_lock(&sfp->st_mutex);
 	/* Initialise state bits to use from hardware */
@@ -2786,7 +2820,7 @@ static void sfp_sm_main(struct sfp *sfp, unsigned int event)
 
 static void __sfp_sm_event(struct sfp *sfp, unsigned int event)
 {
-	dev_dbg(sfp->dev, "SM: enter %s:%s:%s event %s\n",
+	dev_info(sfp->dev, "SM: enter %s:%s:%s event %s\n",
 		mod_state_to_str(sfp->sm_mod_state),
 		dev_state_to_str(sfp->sm_dev_state),
 		sm_state_to_str(sfp->sm_state),
@@ -2796,7 +2830,7 @@ static void __sfp_sm_event(struct sfp *sfp, unsigned int event)
 	sfp_sm_module(sfp, event);
 	sfp_sm_main(sfp, event);
 
-	dev_dbg(sfp->dev, "SM: exit %s:%s:%s\n",
+	dev_info(sfp->dev, "SM: exit %s:%s:%s\n",
 		mod_state_to_str(sfp->sm_mod_state),
 		dev_state_to_str(sfp->sm_dev_state),
 		sm_state_to_str(sfp->sm_state));
