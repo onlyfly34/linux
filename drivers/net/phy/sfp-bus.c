@@ -375,6 +375,9 @@ static void sfp_init_module(struct sfp_bus *bus,
 
 	if (quirk && quirk->support)
 		quirk->support(id, &bus->caps);
+
+	dev_info(bus->sfp_dev, "sfp: support mode %*pb\n",
+		 __ETHTOOL_LINK_MODE_MASK_NBITS, bus->caps.link_modes);
 }
 
 /**

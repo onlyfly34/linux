@@ -1845,6 +1845,11 @@ static void phylink_resolve(struct work_struct *w)
 				phylink_mac_pcs_get_state(pl, &link_state);
 		}
 
+		if (!link_state.link)
+			phylink_printk(KERN_DEBUG, pl,
+				       "resolve link status: system iface=%d\n",
+				       link_state.link);
+
 		/* If we have a phy, the "up" state is the union of both the
 		 * PHY and the MAC
 		 */
@@ -3824,7 +3829,7 @@ static void phylink_sfp_set_config(struct phylink *pl,
 	u8 mode = MLO_AN_INBAND;
 	bool changed = false;
 
-	phylink_dbg(pl, "requesting link mode %s/%s with support %*pb\n",
+	phylink_info(pl, "requesting link mode %s/%s with support %*pb\n",
 		    phylink_an_mode_str(mode), phy_modes(state->interface),
 		    __ETHTOOL_LINK_MODE_MASK_NBITS, supported);
 
@@ -3918,7 +3923,7 @@ static int phylink_sfp_config_optical(struct phylink *pl)
 	phy_interface_t interface;
 	int ret;
 
-	phylink_dbg(pl, "optical SFP: interfaces=[mac=%*pbl, sfp=%*pbl]\n",
+	phylink_info(pl, "optical SFP: interfaces=[mac=%*pbl, sfp=%*pbl]\n",
 		    (int)PHY_INTERFACE_MODE_MAX,
 		    pl->supported_interfaces,
 		    (int)PHY_INTERFACE_MODE_MAX,
