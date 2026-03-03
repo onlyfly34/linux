@@ -148,6 +148,7 @@
 #define MTK_GDMA_STRP_CRC	BIT(16)
 #define MTK_GDMA_TO_PDMA	0x0
 #define MTK_GDMA_DROP_ALL       0x7777
+#define MTK_GDMA_TO_TDMA	0xaaaa
 
 /* GDM Egress Control Register */
 #define MTK_GDMA_EG_CTRL(x)	({ typeof(x) _x = (x); (_x == MTK_GMAC3_ID) ?	\
@@ -1747,6 +1748,7 @@ struct mtk_eth {
 
 	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
 
+	u8				l4s_toggle;
 	struct mtk_ppe			*ppe[3];
 	struct rhashtable		flow_table;
 

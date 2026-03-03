@@ -4558,6 +4558,10 @@ static int mtk_open(struct net_device *dev)
 				target_mac->ppe_idx = 0;
 				gdm_config = soc->reg_map->gdma_to_ppe[0];
 			}
+
+			if (eth->l4s_toggle)
+				gdm_config = MTK_GDMA_TO_TDMA;
+
 			mtk_gdm_config(eth, target_mac->id, gdm_config);
 		}
 
