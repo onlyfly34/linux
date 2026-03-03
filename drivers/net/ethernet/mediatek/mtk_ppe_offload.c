@@ -388,8 +388,13 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 		ct_mark = mtk_flow_get_ct_mark(ct);
 	}
 
-	if ((eth->qos_toggle == 2 || eth->qos_toggle == 3) &&
-	    mtk_ppe_check_pppq_path(eth, idev, odev, dsa_port)) {
+	/* Prevent the L4S packet enter QDMA repeatedly */
+	if (eth->l4s_toggle && mtk_dev_is_wireless(idev)) {
+		/* Set the original destination port to tops entry */
+		mtk_foe_entry_set_tops_entry(eth, foe, pse_port);
+		pse_port = PSE_TDMA_PORT;
+	} else if ((eth->qos_toggle == 2 || eth->qos_toggle == 3) &&
+		   mtk_ppe_check_pppq_path(eth, idev, odev, dsa_port)) {
 		if ((dsa_port >= 0) && ct && nf_ct_protonum(ct) == IPPROTO_TCP) {
 			/* Dispatch the IPv4/IPv6 TCP Ack packets to the high-priority
 			 * queue, assuming they are less than 64 bytes.

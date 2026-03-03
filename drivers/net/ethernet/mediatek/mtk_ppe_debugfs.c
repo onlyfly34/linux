@@ -310,6 +310,91 @@ static const struct file_operations mtk_ppe_internal_debugfs_qos_fops = {
 };
 
 static int
+mtk_ppe_internal_debugfs_show_l4s(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+
+	if (eth->l4s_toggle == 0)
+		pr_info("L4S is disabled now!\n");
+	else if (eth->l4s_toggle == 1)
+		pr_info("L4S is enabled now!\n");
+
+	return 0;
+}
+
+static int
+mtk_ppe_internal_debugfs_open_l4s(struct inode *inode, struct file *file)
+{
+	return single_open(file, mtk_ppe_internal_debugfs_show_l4s,
+			   inode->i_private);
+}
+
+static ssize_t
+mtk_ppe_internal_debugfs_write_l4s(struct file *file, const char __user *buffer,
+				       size_t count, loff_t *data)
+{
+	struct seq_file *m = file->private_data;
+	struct mtk_eth *eth = (struct mtk_eth *)m->private;
+	struct mtk_mac *target_mac;
+	u32 gdm_config, val;
+	char buf[8];
+	int len = count;
+	int i, ppe_num;
+
+	if ((len > 8) || copy_from_user(buf, buffer, len))
+		return -EFAULT;
+
+	if (buf[0] == '0') {
+		pr_info("L4S is going to be disabled !\n");
+		eth->l4s_toggle = 0;
+	} else if (buf[0] == '1') {
+		pr_info("L4S is going to be enabled !\n");
+		eth->l4s_toggle = 1;
+	} else {
+		pr_warn("The input l4s_toggle is invalid, "
+			"it should be 0 or 1.\n");
+		return -EINVAL;
+	}
+
+	ppe_num = eth->soc->ppe_num;
+
+	for (i = 0; i < MTK_MAX_DEVS; i++) {
+		if (!eth->netdev[i])
+			continue;
+
+		target_mac = netdev_priv(eth->netdev[i]);
+		val = mtk_r32(eth, MTK_GDMA_FWD_CFG(i));
+		/* default setup the forward port to send frame to PDMA */
+		val &= ~0xffff;
+
+		if (!eth->soc->offload_version)
+			gdm_config = MTK_GDMA_TO_PDMA;
+		else if (ppe_num >= 3 && target_mac->id == 2)
+			gdm_config = eth->soc->reg_map->gdma_to_ppe[2];
+		else if (ppe_num >= 2 && target_mac->id == 1)
+			gdm_config = eth->soc->reg_map->gdma_to_ppe[1];
+		else
+			gdm_config = eth->soc->reg_map->gdma_to_ppe[0];
+
+		if (eth->l4s_toggle)
+			gdm_config = MTK_GDMA_TO_TDMA;
+
+		val |= gdm_config;
+		mtk_w32(eth, val, MTK_GDMA_FWD_CFG(i));
+	}
+
+	return count;
+}
+
+static const struct file_operations mtk_ppe_internal_debugfs_l4s_fops = {
+	.open = mtk_ppe_internal_debugfs_open_l4s,
+	.read = seq_read,
+	.write = mtk_ppe_internal_debugfs_write_l4s,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
+static int
 mtk_ppe_internal_debugfs_foe_all_show(struct seq_file *m, void *private)
 {
 	struct mtk_eth *eth = m->private;
@@ -370,6 +455,10 @@ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 			    &mtk_ppe_internal_debugfs_dscp_fops);
 	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,
 			    &mtk_ppe_internal_debugfs_qos_fops);
+	/* only mt7988 can support l4s through tops */
+	if (eth->soc->caps == MT7988_CAPS)
+		debugfs_create_file("l4s_toggle", S_IRUGO, root, eth,
+				    &mtk_ppe_internal_debugfs_l4s_fops);
 
 	for (i = 0; i < (mtk_is_netsys_v2_or_greater(eth) ? 4 : 2); i++) {
 		ret = snprintf(name, sizeof(name), "qdma_sch%ld", i);
