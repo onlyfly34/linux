@@ -10,6 +10,7 @@
 
 #include "mtk_eth_soc.h"
 
+#define MTK_PPE_EXCEPTION_TAG		0x99
 #define MTK_PPE_ENTRIES_SHIFT		4
 #define MTK_PPE_ENTRIES			(1024 << MTK_PPE_ENTRIES_SHIFT)
 #define MTK_PPE_HASH_MASK		(MTK_PPE_ENTRIES - 1)
