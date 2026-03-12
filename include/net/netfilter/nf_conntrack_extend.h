@@ -14,6 +14,7 @@ enum nf_ct_ext_id {
 	NF_CT_EXT_SEQADJ,
 	NF_CT_EXT_ACCT,
 	NF_CT_EXT_QOS,
+	NF_CT_EXT_TTL,
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	NF_CT_EXT_ECACHE,
 #endif
