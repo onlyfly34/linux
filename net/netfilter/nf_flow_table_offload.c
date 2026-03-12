@@ -187,6 +187,8 @@ static int nf_flow_rule_match(struct nf_flow_match *match,
 
 	key->ip.tos = tuple->tos;
 	mask->ip.tos = 0xff;
+	key->ip.ttl = tuple->ttl;
+	mask->ip.ttl = 0xff;
 
 	match->dissector.used_keys |= BIT_ULL(FLOW_DISSECTOR_KEY_META) |
 				      BIT_ULL(FLOW_DISSECTOR_KEY_CONTROL) |
