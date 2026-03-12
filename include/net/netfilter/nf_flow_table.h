@@ -139,6 +139,7 @@ struct flow_offload_tuple {
 					encap_num:2,
 					in_vlan_ingress:2;
 	u8				tos;
+	u8				ttl;
 	u16				mtu;
 	union {
 		struct {

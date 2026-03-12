@@ -13,6 +13,7 @@
 #include <net/netfilter/nf_tables.h>
 #include <net/netfilter/nf_tables_core.h>
 #include <net/netfilter/nf_conntrack_qos.h>
+#include <net/netfilter/nf_conntrack_ttl.h>
 #include <net/netfilter/nf_conntrack_core.h>
 #include <net/netfilter/nf_conntrack_extend.h>
 #include <net/netfilter/nf_flow_table.h>
@@ -32,6 +33,19 @@ nft_flow_offload_dscp_init(struct flow_offload *flow, const struct nf_conn *ct,
 	if (qos) {
 		flow->tuplehash[dir].tuple.tos = qos->tos[dir].value;
 		flow->tuplehash[!dir].tuple.tos = qos->tos[!dir].value;
+	}
+}
+
+static void
+nft_flow_offload_ttl_init(struct flow_offload *flow, const struct nf_conn *ct,
+			  enum ip_conntrack_dir dir)
+{
+	struct nf_conn_ttl *ttl_ext;
+
+	ttl_ext = nf_conn_ttl_find(ct);
+	if (ttl_ext) {
+		flow->tuplehash[dir].tuple.ttl = ttl_ext->ttl[dir];
+		flow->tuplehash[!dir].tuple.ttl = ttl_ext->ttl[!dir];
 	}
 }
 
@@ -531,11 +545,13 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 	enum ip_conntrack_dir dir;
 	struct nf_conn *ct;
 	struct nf_conn_qos *qos;
+	struct nf_conn_ttl *ttl_ext;
 	struct ipv6hdr *ip6h;
 	struct iphdr *iph;
 	u32 offset = 0;
 	u32 thoff = nft_thoff(pkt);
 	u8 tos = 0;
+	u8 ttl = 0;
 	int ret;
 
 	if (nft_flow_offload_skip(pkt->skb, nft_pf(pkt)))
@@ -544,6 +560,23 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 	ct = nf_ct_get(pkt->skb, &ctinfo);
 	if (!ct)
 		goto out;
+
+	dir = CTINFO2DIR(ctinfo);
+
+	ttl_ext = nf_conn_ttl_find(ct);
+	if (ttl_ext) {
+		switch (nft_pf(pkt)) {
+		case NFPROTO_IPV4:
+			iph = (struct iphdr *)(skb_network_header(pkt->skb) + offset);
+			ttl = iph->ttl;
+			break;
+		case NFPROTO_IPV6:
+			ip6h = (struct ipv6hdr *)(skb_network_header(pkt->skb) + offset);
+			ttl = ip6h->hop_limit;
+			break;
+		}
+		ttl_ext->ttl[dir] = ttl;
+	}
 
 	switch (ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.dst.protonum) {
 	case IPPROTO_TCP:
@@ -586,8 +619,6 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 
 	if (!nf_ct_is_confirmed(ct))
 		goto out;
-
-	dir = CTINFO2DIR(ctinfo);
 
 	qos = nf_conn_qos_find(ct);
 	if (qos) {
@@ -632,6 +663,7 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 		flow_offload_ct_tcp(ct);
 
 	nft_flow_offload_dscp_init(flow, ct, dir);
+	nft_flow_offload_ttl_init(flow, ct, dir);
 
 	__set_bit(NF_FLOW_HW_BIDIRECTIONAL, &flow->flags);
 	ret = flow_offload_add(flowtable, flow);
