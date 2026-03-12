@@ -534,6 +534,7 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 	struct ipv6hdr *ip6h;
 	struct iphdr *iph;
 	u32 offset = 0;
+	u32 thoff = nft_thoff(pkt);
 	u8 tos = 0;
 	int ret;
 
@@ -549,7 +550,13 @@ static void nft_flow_offload_eval(const struct nft_expr *expr,
 		if (ct->proto.tcp.state != TCP_CONNTRACK_ESTABLISHED)
 			goto out;
 
-		tcph = skb_header_pointer(pkt->skb, nft_thoff(pkt),
+		if (!thoff) {
+			if (pkt->skb->protocol == htons(ETH_P_IP))
+				thoff = ip_hdrlen(pkt->skb);
+			else if (pkt->skb->protocol == htons(ETH_P_IPV6))
+				thoff = sizeof(struct ipv6hdr);
+		}
+		tcph = skb_header_pointer(pkt->skb, thoff,
 					  sizeof(_tcph), &_tcph);
 		if (unlikely(!tcph || tcph->fin || tcph->rst))
 			goto out;
