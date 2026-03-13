@@ -1752,6 +1752,8 @@ struct mtk_eth {
 	struct mtk_ppe			*ppe[3];
 	struct rhashtable		flow_table;
 
+	struct xlat464_cfg		*xlat464;
+
 	struct bpf_prog			__rcu *prog;
 
 	struct {
