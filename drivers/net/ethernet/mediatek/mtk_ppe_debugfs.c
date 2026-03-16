@@ -3,10 +3,12 @@
 
 #include <linux/kernel.h>
 #include <linux/debugfs.h>
+#include <linux/inet.h>
 
 #include <net/ipv6.h>
 
 #include "mtk_eth_soc.h"
+#include "mtk_ppe_regs.h"
 
 struct mtk_flow_addr_info
 {
@@ -30,9 +32,9 @@ static const char *mtk_foe_entry_state_str(int state)
 	return state_str[state];
 }
 
-static const char *mtk_foe_pkt_type_str(int type)
+static const char *mtk_foe_pkt_type_str(int type, struct mtk_ppe *ppe)
 {
-	static const char * const type_str[] = {
+	static const char * type_str[] = {
 		[MTK_PPE_PKT_TYPE_IPV4_HNAPT] = "IPv4 5T",
 		[MTK_PPE_PKT_TYPE_IPV4_ROUTE] = "IPv4 3T",
 		[MTK_PPE_PKT_TYPE_IPV4_DSLITE] = "DS-LITE",
@@ -40,6 +42,11 @@ static const char *mtk_foe_pkt_type_str(int type)
 		[MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T] = "IPv6 5T",
 		[MTK_PPE_PKT_TYPE_IPV6_6RD] = "6RD",
 	};
+
+	if (mtk_is_xlat464_enabled()) {
+		type_str[MTK_PPE_PKT_TYPE_IPV4_DSLITE] = "464XLAT 46";
+		type_str[MTK_PPE_PKT_TYPE_IPV6_6RD] = "464XLAT 64";
+	}
 
 	if (type >= ARRAY_SIZE(type_str) || !type_str[type])
 		return "UNKNOWN";
@@ -102,7 +109,7 @@ mtk_ppe_debugfs_foe_show(struct seq_file *m, void *private, bool bind)
 		type = mtk_get_ib1_pkt_type(ppe->eth, entry->ib1);
 		seq_printf(m, "%05x %s %7s", i,
 			   mtk_foe_entry_state_str(state),
-			   mtk_foe_pkt_type_str(type));
+			   mtk_foe_pkt_type_str(type, ppe));
 
 		switch (type) {
 		case MTK_PPE_PKT_TYPE_IPV4_HNAPT:
@@ -115,11 +122,11 @@ mtk_ppe_debugfs_foe_show(struct seq_file *m, void *private, bool bind)
 			ai.dest = &entry->ipv4.orig.dest_ip;
 			break;
 		case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
+		case MTK_PPE_PKT_TYPE_IPV6_6RD:
 			ai.src_port = &entry->ipv6.src_port;
 			ai.dest_port = &entry->ipv6.dest_port;
 			fallthrough;
 		case MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T:
-		case MTK_PPE_PKT_TYPE_IPV6_6RD:
 			ai.src = &entry->ipv6.src_ip;
 			ai.dest = &entry->ipv6.dest_ip;
 			ai.ipv6 = true;
@@ -133,7 +140,6 @@ mtk_ppe_debugfs_foe_show(struct seq_file *m, void *private, bool bind)
 
 		switch (type) {
 		case MTK_PPE_PKT_TYPE_IPV4_HNAPT:
-		case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
 			ai.src_port = &entry->ipv4.new.src_port;
 			ai.dest_port = &entry->ipv4.new.dest_port;
 			fallthrough;
@@ -141,6 +147,22 @@ mtk_ppe_debugfs_foe_show(struct seq_file *m, void *private, bool bind)
 			ai.src = &entry->ipv4.new.src_ip;
 			ai.dest = &entry->ipv4.new.dest_ip;
 			seq_printf(m, " new=");
+			mtk_print_addr_info(m, &ai);
+			break;
+		case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
+			ai.src = &entry->dslite.tunnel_src_ip;
+			ai.dest = &entry->dslite.tunnel_dest_ip;
+			ai.ipv6 = true;
+			seq_printf(m, " ipv6=");
+			mtk_print_addr_info(m, &ai);
+			break;
+		case MTK_PPE_PKT_TYPE_IPV6_6RD:
+			ai.src = &entry->ipv6_6rd.tunnel_src_ip;
+			ai.dest = &entry->ipv6_6rd.tunnel_dest_ip;
+			ai.src_port = &entry->ipv6_6rd.src_port;
+			ai.dest_port = &entry->ipv6_6rd.dest_port;
+			ai.ipv6 = false;
+			seq_printf(m, " ipv4=");
 			mtk_print_addr_info(m, &ai);
 			break;
 		}
@@ -436,6 +458,88 @@ mtk_ppe_internal_debugfs_foe_bind_show(struct seq_file *m, void *private)
 }
 DEFINE_SHOW_ATTRIBUTE(mtk_ppe_internal_debugfs_foe_bind);
 
+static int mtk_ppe_internal_debugfs_read_464xlat(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+
+	if (!eth->xlat464)
+		return -EINVAL;
+
+	if (mtk_is_xlat464_enabled())
+		seq_printf(m, "464xlat acceleration is enabled with prefix = %pI6\n",
+			   &eth->xlat464->prefix);
+	else
+		seq_puts(m, "464xlat acceleration is disabled\n");
+
+	return 0;
+}
+
+static int mtk_ppe_internal_debugfs_open_464xlat(struct inode *inode, struct file *file)
+{
+	return single_open(file, mtk_ppe_internal_debugfs_read_464xlat,
+			   inode->i_private);
+}
+
+static ssize_t mtk_ppe_internal_debugfs_write_464xlat(struct file *file,
+						      const char __user *buf,
+						      size_t length, loff_t *offset)
+{
+	u32 mask = MTK_PPE_GLO_CFG_TSID_EN | MTK_PPE_GLO_CFG_NEW_IPV4_ID_INC_EN;
+	struct seq_file *m = file->private_data;
+	struct mtk_eth *eth = m->private;
+	char addr[INET6_ADDRSTRLEN];
+	char line[64] = {0};
+	int enable, ret, i;
+
+	if (!eth->xlat464)
+		return -EINVAL;
+
+	if (length >= sizeof(line))
+		return -EINVAL;
+
+	if (copy_from_user(line, buf, length))
+		return -EFAULT;
+
+	line[length] = '\0';
+
+	ret = sscanf(line, "%1d %45s", &enable, addr);
+	if (ret < 1)
+		return -EINVAL;
+
+	if (enable) {
+		if (ret != 2)
+			return -EINVAL;
+
+		if (!in6_pton(addr, -1, (u8 *)&eth->xlat464->prefix, -1, NULL))
+			return -EINVAL;
+	}
+
+	for (i = 0; i < eth->soc->ppe_num; i++) {
+		if (!eth->ppe[i])
+			continue;
+
+		ppe_m32(eth->ppe[i], MTK_PPE_FLOW_CFG, MTK_PPE_FLOW_CFG_464XLAT,
+			enable ? MTK_PPE_FLOW_CFG_464XLAT : 0);
+
+		ppe_m32(eth->ppe[i], MTK_PPE_GLO_CFG, mask, enable ? mask : 0);
+	}
+
+	if (enable)
+		static_branch_enable(&mtk_xlat464_enabled);
+	else
+		static_branch_disable(&mtk_xlat464_enabled);
+
+	return length;
+}
+
+static const struct file_operations mtk_ppe_internal_debugfs_464xlat_fops = {
+	.open = mtk_ppe_internal_debugfs_open_464xlat,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.write = mtk_ppe_internal_debugfs_write_464xlat,
+	.release = single_release,
+};
+
 int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 {
 	struct dentry *root;
@@ -489,6 +593,17 @@ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 		}
 		debugfs_create_symlink(name, root, name_symlink);
 	}
+
+	eth->xlat464 = devm_kzalloc(eth->dev, sizeof(*eth->xlat464), GFP_KERNEL);
+	if (!eth->xlat464) {
+		dev_err(eth->dev, "failed to allocate 464xlat config\n");
+		ret = -ENOMEM;
+		goto err;
+	}
+
+	if (mtk_is_netsys_v2_or_greater(eth))
+		debugfs_create_file("464xlat", S_IRUGO, root, eth,
+				    &mtk_ppe_internal_debugfs_464xlat_fops);
 
 	return 0;
 
