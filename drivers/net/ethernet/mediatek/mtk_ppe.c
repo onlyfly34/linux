@@ -8,9 +8,11 @@
 #include <linux/platform_device.h>
 #include <linux/if_ether.h>
 #include <linux/if_vlan.h>
+#include <linux/ip.h>
 
 #include <net/dst_metadata.h>
 #include <net/dsa.h>
+#include <net/ip.h>
 #include <net/ipv6.h>
 #include <net/netfilter/nf_flow_table.h>
 
@@ -19,6 +21,8 @@
 #include "mtk_ppe_regs.h"
 
 static DEFINE_SPINLOCK(ppe_lock);
+
+DEFINE_STATIC_KEY_FALSE(mtk_xlat464_enabled);
 
 static const struct rhashtable_params mtk_flow_l2_ht_params = {
 	.head_offset = offsetof(struct mtk_flow_entry, l2_node),
@@ -37,7 +41,7 @@ static u32 ppe_r32(struct mtk_ppe *ppe, u32 reg)
 	return readl(ppe->base + reg);
 }
 
-static u32 ppe_m32(struct mtk_ppe *ppe, u32 reg, u32 mask, u32 set)
+u32 ppe_m32(struct mtk_ppe *ppe, u32 reg, u32 mask, u32 set)
 {
 	u32 val;
 
@@ -309,28 +313,28 @@ static u32 mtk_ppe_hash_entry(struct mtk_eth *eth, struct mtk_foe_entry *e)
 	u32 hash;
 
 	switch (mtk_get_ib1_pkt_type(eth, e->ib1)) {
-		case MTK_PPE_PKT_TYPE_IPV4_ROUTE:
-		case MTK_PPE_PKT_TYPE_IPV4_HNAPT:
-			hv1 = e->ipv4.orig.ports;
-			hv2 = e->ipv4.orig.dest_ip;
-			hv3 = e->ipv4.orig.src_ip;
-			break;
-		case MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T:
-		case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
-			hv1 = e->ipv6.src_ip[3] ^ e->ipv6.dest_ip[3];
-			hv1 ^= e->ipv6.ports;
+	case MTK_PPE_PKT_TYPE_IPV4_ROUTE:
+	case MTK_PPE_PKT_TYPE_IPV4_HNAPT:
+	case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
+		hv1 = e->ipv4.orig.ports;
+		hv2 = e->ipv4.orig.dest_ip;
+		hv3 = e->ipv4.orig.src_ip;
+		break;
+	case MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T:
+	case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
+	case MTK_PPE_PKT_TYPE_IPV6_6RD:
+		hv1 = e->ipv6.src_ip[3] ^ e->ipv6.dest_ip[3];
+		hv1 ^= e->ipv6.ports;
 
-			hv2 = e->ipv6.src_ip[2] ^ e->ipv6.dest_ip[2];
-			hv2 ^= e->ipv6.dest_ip[0];
+		hv2 = e->ipv6.src_ip[2] ^ e->ipv6.dest_ip[2];
+		hv2 ^= e->ipv6.dest_ip[0];
 
-			hv3 = e->ipv6.src_ip[1] ^ e->ipv6.dest_ip[1];
-			hv3 ^= e->ipv6.src_ip[0];
-			break;
-		case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
-		case MTK_PPE_PKT_TYPE_IPV6_6RD:
-		default:
-			WARN_ON_ONCE(1);
-			return MTK_PPE_HASH_MASK;
+		hv3 = e->ipv6.src_ip[1] ^ e->ipv6.dest_ip[1];
+		hv3 ^= e->ipv6.src_ip[0];
+		break;
+	default:
+		WARN_ON_ONCE(1);
+		return MTK_PPE_HASH_MASK;
 	}
 
 	hash = (hv1 & hv2) | ((~hv1) & hv3);
@@ -464,6 +468,32 @@ int mtk_foe_entry_set_pse_port(struct mtk_eth *eth,
 	return 0;
 }
 
+static int mtk_foe_entry_set_csum_base(struct mtk_eth *eth,
+				       struct mtk_foe_entry *entry,
+				       __be32 src_addr, __be32 dest_addr)
+{
+	int type = mtk_get_ib1_pkt_type(eth, entry->ib1);
+	struct iphdr iph = {0};
+
+	if (WARN_ON_ONCE(type != MTK_PPE_PKT_TYPE_IPV6_6RD))
+		return -EINVAL;
+
+	iph.ihl = 5;
+	iph.version = 4;
+	if (!mtk_is_netsys_v3_or_greater(eth))
+		iph.tos = entry->ipv6_6rd.dscp;
+	iph.frag_off = htons(IP_DF); /* Do not fragment */
+	iph.ttl = entry->ipv6_6rd.ttl;
+	iph.protocol = FIELD_GET(MTK_FOE_IB1_UDP, entry->ib1) ? IPPROTO_UDP : IPPROTO_TCP;
+	iph.saddr = src_addr;
+	iph.daddr = dest_addr;
+	iph.check = ip_fast_csum(&iph, iph.ihl);
+
+	entry->ipv6_6rd.hdr_csum = ~be16_to_cpu(iph.check);
+
+	return 0;
+}
+
 int mtk_foe_entry_set_ipv4_tuple(struct mtk_eth *eth,
 				 struct mtk_foe_entry *entry, bool egress,
 				 __be32 src_addr, __be16 src_port,
@@ -486,6 +516,7 @@ int mtk_foe_entry_set_ipv4_tuple(struct mtk_eth *eth,
 	case MTK_PPE_PKT_TYPE_IPV6_6RD:
 		entry->ipv6_6rd.tunnel_src_ip = be32_to_cpu(src_addr);
 		entry->ipv6_6rd.tunnel_dest_ip = be32_to_cpu(dest_addr);
+		mtk_foe_entry_set_csum_base(eth, entry, src_addr, dest_addr);
 		return 0;
 	default:
 		WARN_ON_ONCE(1);
@@ -557,16 +588,29 @@ int mtk_foe_entry_set_dsa(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 int mtk_foe_entry_set_dscp(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 			   unsigned int dscp)
 {
+	int type = mtk_get_ib1_pkt_type(eth, entry->ib1);
 	u32 *ib2 = mtk_foe_entry_ib2(eth, entry);
+	u32 udf = 0;
 
 	*ib2 &= ~MTK_FOE_IB2_DSCP;
 	*ib2 |= FIELD_PREP(MTK_FOE_IB2_DSCP, dscp);
 
-	if (mtk_is_netsys_v3_or_greater(eth) && eth->dscp_toggle == 1) {
-		u32 *udf = mtk_foe_entry_udf(eth, entry);
-		*udf |= FIELD_PREP(MTK_FOE_UDF_KEEP_ECN, 1) |
-			FIELD_PREP(MTK_FOE_UDF_KEEP_DSCP, 1);
+	switch (type) {
+	case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
+		entry->dslite.flow_info &= ~MTK_FOE_DSLITE_IPV6_TRAF_CLS;
+		entry->dslite.flow_info |= FIELD_PREP(MTK_FOE_DSLITE_IPV6_TRAF_CLS,
+						      dscp);
+		udf = MTK_FOE_UDF_KEEP_TUNNEL_QOS;
+		break;
+	case MTK_PPE_PKT_TYPE_IPV6_6RD:
+		entry->ipv6_6rd.dscp = dscp;
+		udf = MTK_FOE_UDF_KEEP_TUNNEL_QOS;
+		break;
 	}
+
+	if (mtk_is_netsys_v3_or_greater(eth) && eth->dscp_toggle)
+		*mtk_foe_entry_udf(eth, entry) |= MTK_FOE_UDF_KEEP_ECN |
+						  MTK_FOE_UDF_KEEP_DSCP | udf;
 
 	return 0;
 }
@@ -1132,6 +1176,11 @@ void __mtk_ppe_check_skb(struct mtk_ppe *ppe, struct sk_buff *skb, u16 hash)
 			continue;
 		}
 
+		if (mtk_is_xlat464_enabled() &&
+		    mtk_get_ib1_pkt_type(ppe->eth, entry->data.ib1) == MTK_PPE_PKT_TYPE_464XLAT_64 &&
+		    skb->len < 100 && ppe->eth->soc->caps != MT7987_CAPS)
+			goto out;
+
 		entry->hash = hash;
 		__mtk_foe_entry_commit(ppe, &entry->data, hash);
 		found = true;
@@ -1424,6 +1473,11 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
 		       MTK_PPE_GLO_CFG_SRH_CACHE_FIRST_EN;
 	}
 	ppe_w32(ppe, MTK_PPE_GLO_CFG, val);
+
+	/* enable S2 checksum request for IPv6 6RD/464xlat 6to4 */
+	if (mtk_is_netsys_v3_or_greater(ppe->eth))
+		ppe_set(ppe, MTK_PPE_S2_CS_REQ_CFG,
+			MTK_PPE_S2_CS_REQ_CFG_IP6_6RDA);
 
 	mtk_ppe_cache_enable(ppe, true);
 
