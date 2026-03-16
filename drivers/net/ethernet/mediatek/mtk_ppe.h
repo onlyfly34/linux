@@ -50,9 +50,11 @@ enum {
 	MTK_PPE_PKT_TYPE_IPV4_ROUTE = 1,
 	MTK_PPE_PKT_TYPE_BRIDGE = 2,
 	MTK_PPE_PKT_TYPE_IPV4_DSLITE = 3,
+	MTK_PPE_PKT_TYPE_464XLAT_46 = 3,
 	MTK_PPE_PKT_TYPE_IPV6_ROUTE_3T = 4,
 	MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T = 5,
 	MTK_PPE_PKT_TYPE_IPV6_6RD = 7,
+	MTK_PPE_PKT_TYPE_464XLAT_64 = 7,
 };
 
 #define MTK_FOE_IB2_QID			GENMASK(3, 0)
@@ -102,6 +104,8 @@ enum {
 
 #define MTK_FOE_UDF_KEEP_ECN		BIT(9)
 #define MTK_FOE_UDF_KEEP_DSCP		BIT(10)
+#define MTK_FOE_UDF_KEEP_TUNNEL_QOS	BIT(11)
+#define MTK_FOE_UDF_6RDA_IP4_ID_INC_EN	BIT(16)
 
 #define MTK_FOE_TPORT_IDX		GENMASK(3, 0)
 #define MTK_FOE_CDRT_IDX		GENMASK(7, 0)
@@ -191,16 +195,20 @@ struct mtk_foe_ipv4 {
 	struct mtk_foe_mac_info l2;
 };
 
+#define MTK_FOE_DSLITE_IPV6_FLOW_LABEL	GENMASK(19, 0)
+#define MTK_FOE_DSLITE_IPV6_TRAF_CLS	GENMASK(27, 20)
+
 struct mtk_foe_ipv4_dslite {
 	struct mtk_ipv4_tuple ip4;
 
 	u32 tunnel_src_ip[4];
 	u32 tunnel_dest_ip[4];
 
-	u8 flow_label[3];
-	u8 priority;
+	u32 flow_info; /* flow label and traffic class */
 
-	u32 udf_tsid;
+	u8 hop_limit;
+	u8 bd_cnt;
+	u16 udf_tsid;
 
 	u32 ib2;
 
@@ -343,6 +351,17 @@ struct mtk_foe_accounting {
 	u64	packets;
 };
 
+struct xlat464_cfg {
+	struct in6_addr prefix;
+};
+
+DECLARE_STATIC_KEY_FALSE(mtk_xlat464_enabled);
+
+static inline bool mtk_is_xlat464_enabled(void)
+{
+	return static_branch_unlikely(&mtk_xlat464_enabled);
+}
+
 struct mtk_ppe {
 	struct mtk_eth *eth;
 	struct device *dev;
@@ -441,5 +460,6 @@ int mtk_flow_entry_match_len(struct mtk_eth *eth, struct mtk_foe_entry *entry);
 bool mtk_flow_entry_match(struct mtk_eth *eth, struct mtk_flow_entry *entry,
 			  struct mtk_foe_entry *data, int len);
 void mtk_flow_offload_teardown_by_tnl(struct mtk_eth *eth, u32 mode, int id);
+u32 ppe_m32(struct mtk_ppe *ppe, u32 reg, u32 mask, u32 set);
 
 #endif

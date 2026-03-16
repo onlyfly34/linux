@@ -10,6 +10,7 @@
 #include <net/flow_offload.h>
 #include <net/pkt_cls.h>
 #include <net/netfilter/nf_conntrack_acct.h>
+#include <net/netfilter/nf_conntrack_core.h>
 #include <net/netfilter/nf_flow_table.h>
 #include <net/dsa.h>
 #include <linux/dsa/8021q.h>
@@ -233,50 +234,60 @@ static inline u32 mtk_flow_get_ct_mark(const struct nf_conn *ct)
 #endif
 }
 
-static int
-mtk_flow_get_ct_dir(struct mtk_eth *eth, struct mtk_foe_entry *foe,
-		    struct nf_conn *ct)
+static void
+mtk_foe_to_ct_tuple(struct mtk_eth *eth, struct mtk_foe_entry *foe,
+		    struct nf_conntrack_tuple *tuple)
 {
-	const struct nf_conntrack_tuple *tuple;
-	struct mtk_flow_entry ct_entry;
-	struct mtk_foe_entry *ct_foe;
-	int i, j, len;
+	int i, pkt_type;
 
-	if (!eth || !foe || !ct)
+	pkt_type = mtk_get_ib1_pkt_type(eth, foe->ib1);
+
+	memset(tuple, 0, sizeof(*tuple));
+	tuple->dst.protonum = FIELD_GET(MTK_FOE_IB1_UDP, foe->ib1)
+			      ? IPPROTO_UDP : IPPROTO_TCP;
+
+	switch (pkt_type) {
+	case MTK_PPE_PKT_TYPE_IPV4_HNAPT:
+	case MTK_PPE_PKT_TYPE_IPV4_DSLITE:
+		tuple->src.l3num = AF_INET;
+		tuple->src.u3.ip = htonl(foe->ipv4.orig.src_ip);
+		tuple->dst.u3.ip = htonl(foe->ipv4.orig.dest_ip);
+		tuple->src.u.all = htons(foe->ipv4.orig.src_port);
+		tuple->dst.u.all = htons(foe->ipv4.orig.dest_port);
+		break;
+	case MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T:
+	case MTK_PPE_PKT_TYPE_IPV6_6RD:
+		tuple->src.l3num = AF_INET6;
+		for (i = 0; i < 4; i++) {
+			tuple->src.u3.in6.s6_addr32[i] = htonl(foe->ipv6.src_ip[i]);
+			tuple->dst.u3.in6.s6_addr32[i] = htonl(foe->ipv6.dest_ip[i]);
+		}
+		tuple->src.u.all = htons(foe->ipv6.src_port);
+		tuple->dst.u.all = htons(foe->ipv6.dest_port);
+		break;
+	}
+}
+
+static int
+mtk_flow_get_ct_dir(struct mtk_eth *eth, struct mtk_foe_entry *foe)
+{
+	struct nf_conntrack_tuple foe_tuple;
+	struct nf_conntrack_tuple_hash *h;
+	int dir;
+
+	if (!eth || !foe)
 		return -EINVAL;
 
-	len = mtk_flow_entry_match_len(eth, foe);
-	ct_foe = &ct_entry.data;
-	ct_foe->ib1 = foe->ib1;
+	mtk_foe_to_ct_tuple(eth, foe, &foe_tuple);
 
-	for (i = 0; i < IP_CT_DIR_MAX; i++) {
-		tuple = &ct->tuplehash[i].tuple;
+	h = nf_conntrack_find_get(&init_net, &nf_ct_zone_dflt, &foe_tuple);
+	if (!h)
+		return -ENOENT;
 
-		if (mtk_get_ib1_pkt_type(eth, foe->ib1) > MTK_PPE_PKT_TYPE_IPV4_DSLITE) {
-			if (nf_ct_l3num(ct) != AF_INET6)
-				return -EINVAL;
+	dir = NF_CT_DIRECTION(h);
+	nf_ct_put(nf_ct_tuplehash_to_ctrack(h));
 
-			for (j = 0; j < 4; j++) {
-				ct_foe->ipv6.src_ip[j] = ntohl(tuple->src.u3.in6.s6_addr32[j]);
-				ct_foe->ipv6.dest_ip[j] = ntohl(tuple->dst.u3.in6.s6_addr32[j]);
-			}
-			ct_foe->ipv6.src_port = ntohs(tuple->src.u.tcp.port);
-			ct_foe->ipv6.dest_port = ntohs( tuple->dst.u.tcp.port);
-		} else {
-			if (nf_ct_l3num(ct) != AF_INET)
-				return -EINVAL;
-
-			ct_foe->ipv4.orig.src_ip = ntohl(tuple->src.u3.ip);
-			ct_foe->ipv4.orig.dest_ip = ntohl(tuple->dst.u3.ip);
-			ct_foe->ipv4.orig.src_port = ntohs(tuple->src.u.tcp.port);
-			ct_foe->ipv4.orig.dest_port = ntohs(tuple->dst.u.tcp.port);
-		}
-
-		if (mtk_flow_entry_match(eth, &ct_entry, foe, len))
-			return i;
-	}
-
-	return -EINVAL;
+	return dir;
 }
 
 static bool
@@ -291,7 +302,7 @@ mtk_flow_is_tcp_ack(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 	if (!ct)
 		return false;
 
-	dir = mtk_flow_get_ct_dir(eth, foe, ct);
+	dir = mtk_flow_get_ct_dir(eth, foe);
 	if (dir < 0 || dir >= IP_CT_DIR_MAX)
 		return false;
 
@@ -423,7 +434,6 @@ mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 
 out:
 	mtk_foe_entry_set_pse_port(eth, foe, pse_port);
-	mtk_foe_entry_set_dscp(eth, foe, dscp);
 
 	return 0;
 }
@@ -447,6 +457,105 @@ mtk_flow_is_valid_idev(const struct mtk_eth *eth, const struct net_device *idev)
 	return false;
 }
 
+static bool
+mtk_is_464xlat_offloadable(struct mtk_eth *eth, struct mtk_foe_entry *entry)
+{
+	struct nf_conntrack_tuple_hash *h;
+	struct nf_conntrack_tuple tuple;
+	struct nf_conn *ct;
+	u32 ct_mark, pkt_type;
+
+	pkt_type = mtk_get_ib1_pkt_type(eth, entry->ib1);
+
+	if (pkt_type == MTK_PPE_PKT_TYPE_464XLAT_46 &&
+	    !mtk_is_netsys_v3_or_greater(eth))
+		return false;
+
+	mtk_foe_to_ct_tuple(eth, entry, &tuple);
+
+	h = nf_conntrack_find_get(&init_net, &nf_ct_zone_dflt, &tuple);
+	if (!h)
+		return true;
+
+	ct = nf_ct_tuplehash_to_ctrack(h);
+	ct_mark = mtk_flow_get_ct_mark(ct) & 0xff;
+	nf_ct_put(ct);
+
+	/* Skip hardware offload if the conntrack entry was marked before
+	 * 464XLAT translation, indicating this flow should not be offloaded.
+	 */
+	if (ct_mark == MTK_PPE_EXCEPTION_TAG)
+		return false;
+
+	return true;
+}
+
+static struct mtk_foe_entry *
+mtk_find_tuple_in_ppe(struct mtk_eth *eth, int *ppe_index, bool is_v6,
+		      struct mtk_flow_data *data)
+{
+	struct mtk_ppe *ppe;
+	struct mtk_foe_entry *hwe, *target = NULL;
+	int state, pkt_type, found = 0;
+	int i, j;
+	u32 src_ip[4] = {0}, dest_ip[4] = {0};
+	u16 src_port, dest_port;
+
+	if (!is_v6) {
+		src_ip[0] = be32_to_cpu(data->v4.src_addr);
+		dest_ip[0] = be32_to_cpu(data->v4.dst_addr);
+	} else {
+		for (i = 0; i < 4; i++) {
+			src_ip[i] = be32_to_cpu(data->v6.src_addr.s6_addr32[i]);
+			dest_ip[i] = be32_to_cpu(data->v6.dst_addr.s6_addr32[i]);
+		}
+	}
+
+	src_port = be16_to_cpu(data->src_port);
+	dest_port = be16_to_cpu(data->dst_port);
+
+	for (i = 0; i < eth->soc->ppe_num; i++) {
+		ppe = eth->ppe[i];
+
+		for (j = 0; j < MTK_PPE_ENTRIES; j++) {
+			hwe = mtk_foe_get_entry(ppe, j);
+			state = FIELD_GET(MTK_FOE_IB1_STATE, hwe->ib1);
+			pkt_type = mtk_get_ib1_pkt_type(eth, hwe->ib1);
+
+			if (state != MTK_FOE_STATE_UNBIND)
+				continue;
+
+			if (!is_v6) {
+				/* find IPV4_HNAPT entry for 4to6 xlat */
+				if (pkt_type != MTK_PPE_PKT_TYPE_IPV4_HNAPT)
+					continue;
+
+				if (dest_ip[0] == hwe->ipv4.orig.dest_ip &&
+				    src_port == hwe->ipv4.orig.src_port &&
+				    dest_port == hwe->ipv4.orig.dest_port) {
+					found++;
+					target = hwe;
+					*ppe_index = i;
+				}
+			} else {
+				/* find IPV6_5T_ROUTE entry for 6to4 xlat */
+				if (pkt_type != MTK_PPE_PKT_TYPE_IPV6_ROUTE_5T)
+					continue;
+
+				if (!memcmp(&hwe->ipv6.src_ip, src_ip, sizeof(hwe->ipv6.src_ip)) &&
+				    src_port == hwe->ipv6.src_port &&
+				    dest_port == hwe->ipv6.dest_port) {
+					found++;
+					target = hwe;
+					*ppe_index = i;
+				}
+			}
+		}
+	}
+
+	return (found == 1) ? target : NULL;
+}
+
 static int
 mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 			 int ppe_index)
@@ -455,13 +564,14 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 	struct net_device *idev = NULL, *odev = NULL;
 	struct flow_action_entry *act;
 	struct mtk_flow_data data = {};
-	struct mtk_foe_entry foe;
+	struct mtk_foe_entry foe, *target = NULL;
 	struct mtk_flow_entry *entry;
 	int offload_type = 0;
 	int wed_index = -1;
 	u16 addr_type = 0;
 	u8 l4proto = 0;
 	u8 dscp = 0;
+	u8 ttl = 0;
 	int err = 0;
 	int i;
 
@@ -529,6 +639,7 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 
 		flow_rule_match_ip(rule, &match);
 		dscp = match.key->tos;
+		ttl = match.key->ttl;
 	}
 
 	switch (addr_type) {
@@ -610,6 +721,16 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 		}
 	}
 
+	if (mtk_is_xlat464_enabled() && !strncmp(idev->name, "464-", 4)) {
+		/* IPv4 packets arriving from a 464xlat device are 6-to-4 (XLAT64),
+		 * IPv6 packets arriving from a 464xlat device are 4-to-6 (XLAT46).
+		 */
+		if (addr_type == FLOW_DISSECTOR_KEY_IPV4_ADDRS)
+			offload_type = MTK_PPE_PKT_TYPE_464XLAT_64;
+		else if (addr_type == FLOW_DISSECTOR_KEY_IPV6_ADDRS)
+			offload_type = MTK_PPE_PKT_TYPE_464XLAT_46;
+	}
+
 	if (!is_valid_ether_addr(data.eth.h_source) ||
 	    !is_valid_ether_addr(data.eth.h_dest))
 		return -EINVAL;
@@ -632,10 +753,36 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 		return -EOPNOTSUPP;
 	}
 
+	mtk_foe_entry_set_dscp(eth, &foe, dscp);
+
 	if (addr_type == FLOW_DISSECTOR_KEY_IPV4_ADDRS) {
 		struct flow_match_ipv4_addrs addrs;
 
 		flow_rule_match_ipv4_addrs(rule, &addrs);
+
+		if (mtk_is_xlat464_enabled() && offload_type == MTK_PPE_PKT_TYPE_464XLAT_64) {
+			/* Build CLAT src: NAT64 prefix/96 + IPv4 src */
+			memcpy(&data.v6.src_addr, &eth->xlat464->prefix, sizeof(struct in6_addr));
+			data.v6.src_addr.s6_addr32[3] = addrs.key->src;
+
+			/* Look up the PPE-learned IPv6 entry by (v6 src, sport, dport) */
+			target = mtk_find_tuple_in_ppe(eth, &ppe_index, true, &data);
+			if (!target)
+				return -EINVAL;
+
+			for (i = 0; i < 4; i++)
+				data.v6.dst_addr.s6_addr32[i] =
+					be32_to_cpu(target->ipv6.dest_ip[i]);
+
+			foe.ipv6_6rd.ttl = ttl ? ttl : 127;
+			foe.ipv6_6rd.flag = IP_DF >> 13; /* Do not fragment, without offset */
+			foe.ipv6.udf |= FIELD_PREP(MTK_FOE_UDF_6RDA_IP4_ID_INC_EN, 1);
+
+			mtk_flow_set_ipv6_addr(eth, &foe, &data);
+
+			if (!mtk_is_464xlat_offloadable(eth, &foe))
+				return -EOPNOTSUPP;
+		}
 
 		data.v4.src_addr = addrs.key->src;
 		data.v4.dst_addr = addrs.key->dst;
@@ -647,6 +794,25 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 		struct flow_match_ipv6_addrs addrs;
 
 		flow_rule_match_ipv6_addrs(rule, &addrs);
+
+		if (mtk_is_xlat464_enabled() && offload_type == MTK_PPE_PKT_TYPE_464XLAT_46) {
+			/* Extract IPv4 dst from the low-order 32 bits of the IPv6 dst */
+			data.v4.dst_addr = addrs.key->dst.s6_addr32[3];
+
+			/* Look up the PPE-learned IPv4 entry by (v4 dst, sport, dport) */
+			target = mtk_find_tuple_in_ppe(eth, &ppe_index, false, &data);
+			if (!target)
+				return -EINVAL;
+
+			data.v4.src_addr = be32_to_cpu(target->ipv4.orig.src_ip);
+
+			foe.dslite.hop_limit = ttl ? ttl : 127;
+
+			mtk_flow_set_ipv4_addr(eth, &foe, &data, false);
+
+			if (!mtk_is_464xlat_offloadable(eth, &foe))
+				return -EOPNOTSUPP;
+		}
 
 		data.v6.src_addr = addrs.key->src;
 		data.v6.dst_addr = addrs.key->dst;
