@@ -94,7 +94,7 @@
 #define RST_GL_PSE		BIT(0)
 
 /* Frame Engine Interrupt Status Register */
-#define MTK_INT_STATUS2		0x08
+#define MTK_FE_INT_STATUS	0x08
 #define MTK_FE_INT_ENABLE	0x0c
 #define MTK_FE_INT_FQ_EMPTY	BIT(8)
 #define MTK_FE_INT_TSO_FAIL	BIT(12)
@@ -109,6 +109,9 @@
 
 /* Frame Engine Interrupt Grouping Register */
 #define MTK_FE_INT_GRP		0x20
+
+/* Frame Engine Interrupt Status 2 Register */
+#define MTK_FE_INT_STATUS2	0x28
 
 /* CDMP Ingress Control Register */
 #define MTK_CDMQ_IG_CTRL	0x1400
@@ -349,8 +352,6 @@
 #define MTK_TX_DONE_INT1	BIT(1)
 #define MTK_TX_DONE_INT0	BIT(0)
 #define MTK_TX_DONE_INT		MTK_TX_DONE_DLY
-
-#define MTK_CDM_TXFIFO_RDY	BIT(7)
 
 /* QDMA Interrupt grouping registers */
 #define MTK_RLS_DONE_INT	BIT(0)
@@ -710,6 +711,12 @@
 #define MTK_FE_DROP_FC		0x248
 #define MTK_FE_DROP_PPE		0x24C
 
+#define MTK_FE_CDMW_FSM(x)	(((x) == 0) ? MTK_FE_CDM3_FSM : \
+				 ((x) == 1) ? MTK_FE_CDM4_FSM : MTK_FE_CDM5_FSM)
+
+#define MTK_FE_GDM_FSM(x)	(((x) == 0) ? MTK_FE_GDM1_FSM : \
+				 ((x) == 1) ? MTK_FE_GDM2_FSM : MTK_FE_GDM3_FSM)
+
 #define MTK_MAC_FSM(x)		(0x1010C + ((x) * 0x100))
 
 #define MTK_FE_IRQ_SHARED	0
@@ -955,6 +962,12 @@ enum mtk_pse_port {
 	PSE_GDM3_PORT,
 	PSE_PORT_MAX
 };
+
+#define PSE_GDM_PORT(x)		(((x) == 0) ? PSE_GDM1_PORT : \
+				 ((x) == 1) ? PSE_GDM2_PORT : PSE_GDM3_PORT)
+
+#define PSE_WDMA_PORT(x)	(((x) == 0) ? PSE_WDMA0_PORT : \
+				 ((x) == 1) ? PSE_WDMA1_PORT : PSE_WDMA2_PORT)
 
 /* GMAC Identifier */
 enum mtk_gmac_id {
@@ -1288,6 +1301,7 @@ struct mtk_reg_map {
 		u32	rx_ptr;			/* rx base pointer */
 		u32	rx_cnt_cfg;		/* rx max count configuration */
 		u32	pcrx_ptr;		/* rx cpu pointer */
+		u32	pdrx_ptr;		/* rx dma pointer */
 		u32	glo_cfg;		/* global configuration */
 		u32	rst_idx;		/* reset index */
 		u32	rx_cfg;			/* rx dma configuration */
@@ -1511,10 +1525,22 @@ struct mtk_eth {
 	struct {
 		struct delayed_work monitor_work;
 		atomic_t force;
-		u32 wdidx;
-		u8 wdma_hang_count;
+		u32 wdidx[3];
+		u32 adidx[3];
+		u32 gdm_txgp_cnt[3];
+		u32 gdm_rxgp_cnt[3];
+		u32 gdm_rxfc_cnt[3];
+		u32 gdm_txpar[3];
+		u32 gdm_txfsm[3];
+		u32 gdm_rxfsm[3];
+		u32 cdma_rxfsm;
+		u8 wdma_hang_count[3];
 		u8 qdma_hang_count;
 		u8 adma_hang_count;
+		u8 mac_tx_hang_count[3];
+		u8 mac_rx_hang_count[3];
+		u8 gdm_tx_hang_count[3];
+		u8 gdm_rx_hang_count[3];
 	} reset;
 };
 
