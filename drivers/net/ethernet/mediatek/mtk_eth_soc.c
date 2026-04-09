@@ -119,6 +119,7 @@ static const struct mtk_reg_map mt7628_reg_map = {
 		.rx_ptr		= 0x0900,
 		.rx_cnt_cfg	= 0x0904,
 		.pcrx_ptr	= 0x0908,
+		.pdrx_ptr	= 0x090c,
 		.glo_cfg	= 0x0a04,
 		.rst_idx	= 0x0a08,
 		.delay_irq	= 0x0a0c,
@@ -136,6 +137,7 @@ static const struct mtk_reg_map mt7986_reg_map = {
 		.rx_ptr		= 0x4100,
 		.rx_cnt_cfg	= 0x4104,
 		.pcrx_ptr	= 0x4108,
+		.pdrx_ptr	= 0x410c,
 		.glo_cfg	= 0x4204,
 		.rst_idx	= 0x4208,
 		.delay_irq	= 0x420c,
@@ -195,6 +197,7 @@ static const struct mtk_reg_map mt7988_reg_map = {
 		.rx_ptr		= 0x6900,
 		.rx_cnt_cfg	= 0x6904,
 		.pcrx_ptr	= 0x6908,
+		.pdrx_ptr	= 0x690c,
 		.glo_cfg	= 0x6a04,
 		.rst_idx	= 0x6a08,
 		.delay_irq	= 0x6a0c,
@@ -2776,12 +2779,12 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
 
 static void mtk_handle_status_irq(struct mtk_eth *eth)
 {
-	u32 status2 = mtk_r32(eth, MTK_INT_STATUS2);
+	u32 status2 = mtk_r32(eth, MTK_FE_INT_STATUS);
 
 	if (unlikely(status2 & (MTK_GDM1_AF | MTK_GDM2_AF))) {
 		mtk_stats_update(eth);
 		mtk_w32(eth, (MTK_GDM1_AF | MTK_GDM2_AF),
-			MTK_INT_STATUS2);
+			MTK_FE_INT_STATUS);
 	}
 }
 
@@ -3813,7 +3816,7 @@ static void mtk_dma_free(struct mtk_eth *eth)
 
 static bool mtk_hw_reset_check(struct mtk_eth *eth)
 {
-	u32 val = mtk_r32(eth, MTK_INT_STATUS2);
+	u32 val = mtk_r32(eth, MTK_FE_INT_STATUS);
 
 	return (val & MTK_FE_INT_FQ_EMPTY) || (val & MTK_FE_INT_RFIFO_UF) ||
 	       (val & MTK_FE_INT_RFIFO_OV) || (val & MTK_FE_INT_TSO_FAIL) ||
@@ -4654,81 +4657,234 @@ static void mtk_hw_warm_reset(struct mtk_eth *eth)
 			val, rst_mask);
 }
 
+static inline u16 mtk_get_iq_sta(struct mtk_eth *eth, int port)
+{
+	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+	u32 offset, shift, mask;
+
+	if (mtk_is_netsys_v2_or_greater(eth)) {
+		offset = ((port >> 1) << 2);
+		shift = (16 * ((port) & 0x1));
+		mask = 0x0FFF;
+	} else {
+		offset = ((port >> 2) << 2);
+		shift = (8 * ((port) & 0x3));
+		mask = 0xFF;
+	}
+
+	return ((mtk_r32(eth, reg_map->pse_iq_sta + offset) >> shift) & mask);
+}
+
+static inline u16 mtk_get_oq_sta(struct mtk_eth *eth, int port)
+{
+	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
+	u32 offset, shift, mask;
+
+	if (mtk_is_netsys_v2_or_greater(eth)) {
+		offset = ((port >> 1) << 2);
+		shift = (16 * ((port) & 0x1));
+		mask = 0x0FFF;
+	} else {
+		offset = ((port >> 2) << 2);
+		shift = (8 * ((port) & 0x3));
+		mask = 0xFF;
+	}
+
+	return ((mtk_r32(eth, reg_map->pse_oq_sta + offset) >> shift) & mask);
+}
+
 static bool mtk_hw_check_dma_hang(struct mtk_eth *eth)
 {
 	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
-	bool gmac1_tx, gmac2_tx, gdm1_tx, gdm2_tx;
-	bool oq_hang, cdm1_busy, adma_busy;
-	bool wtx_busy, cdm_full, oq_free;
-	u32 wdidx, val, gdm1_fc, gdm2_fc;
+	struct mtk_hw_stats *hw_stats;
+	bool gmac_tx, gmac_rx, gdm_rxfc = false;
+	bool iq_hang, oq_hang, adma_en, adma_full = false, adma_hang = true;
+	bool wtx_busy, cdm_busy, oq_free;
+	u32 adidx, wdidx, val;
+	u32 cdma_rxfsm, gdm_txfsm, gdm_rxfsm, gdm_txpar;
+	u32 txgp_cnt, rxgp_cnt, rxfc_cnt;
 	bool qfsm_hang, qfwd_hang;
 	bool ret = false;
+	int i;
 
 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628))
 		return false;
 
 	/* WDMA sanity checks */
-	wdidx = mtk_r32(eth, reg_map->wdma_base[0] + 0xc);
+	for (i = 0; i < 3; i++) {
+		if (!mtk_r32(eth, reg_map->wdma_base[i] + 0xc))
+			continue;
 
-	val = mtk_r32(eth, reg_map->wdma_base[0] + 0x204);
-	wtx_busy = FIELD_GET(MTK_TX_DMA_BUSY, val);
+		wdidx = mtk_r32(eth, reg_map->wdma_base[i] + 0xc);
 
-	val = mtk_r32(eth, reg_map->wdma_base[0] + 0x230);
-	cdm_full = !FIELD_GET(MTK_CDM_TXFIFO_RDY, val);
+		val = mtk_r32(eth, reg_map->wdma_base[i] + 0x204);
+		wtx_busy = FIELD_GET(MTK_TX_DMA_BUSY, val);
 
-	oq_free  = (!(mtk_r32(eth, reg_map->pse_oq_sta) & GENMASK(24, 16)) &&
-		    !(mtk_r32(eth, reg_map->pse_oq_sta + 0x4) & GENMASK(8, 0)) &&
-		    !(mtk_r32(eth, reg_map->pse_oq_sta + 0x10) & GENMASK(24, 16)));
+		val = mtk_r32(eth, MTK_FE_CDMW_FSM(i));
+		cdm_busy = !!FIELD_GET(GENMASK(12, 0), val);
 
-	if (wdidx == eth->reset.wdidx && wtx_busy && cdm_full && oq_free) {
-		if (++eth->reset.wdma_hang_count > 2) {
-			eth->reset.wdma_hang_count = 0;
-			ret = true;
+		oq_free  = (!(mtk_get_oq_sta(eth, PSE_GDM1_PORT)) &&
+			    !(mtk_get_oq_sta(eth, PSE_GDM2_PORT)) &&
+			    !(mtk_get_oq_sta(eth, PSE_GDM3_PORT)) &&
+			    !(mtk_get_oq_sta(eth, PSE_WDMA0_PORT)) &&
+			    !(mtk_get_oq_sta(eth, PSE_WDMA1_PORT)) &&
+			    !(mtk_get_oq_sta(eth, PSE_WDMA2_PORT)));
+
+		if (wdidx == eth->reset.wdidx[i] &&
+		    wtx_busy && cdm_busy && oq_free) {
+			if (++eth->reset.wdma_hang_count[i] > 2) {
+				dev_warn(eth->dev, "detect WDMA%d Tx hang!\n", i);
+				eth->reset.wdma_hang_count[i] = 0;
+				ret = true;
+			}
+			eth->reset.wdidx[i] = wdidx;
+			goto out;
 		}
-		goto out;
+		eth->reset.wdma_hang_count[i] = 0;
+		eth->reset.wdidx[i] = wdidx;
 	}
 
-	/* QDMA sanity checks */
-	qfsm_hang = !!mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x234);
-	qfwd_hang = !mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x308);
+	mtk_stats_update(eth);
 
-	gdm1_tx = FIELD_GET(GENMASK(31, 16), mtk_r32(eth, MTK_FE_GDM1_FSM)) > 0;
-	gdm2_tx = FIELD_GET(GENMASK(31, 16), mtk_r32(eth, MTK_FE_GDM2_FSM)) > 0;
-	gmac1_tx = FIELD_GET(GENMASK(31, 24), mtk_r32(eth, MTK_MAC_FSM(0))) != 1;
-	gmac2_tx = FIELD_GET(GENMASK(31, 24), mtk_r32(eth, MTK_MAC_FSM(1))) != 1;
-	gdm1_fc = mtk_r32(eth, reg_map->gdm1_cnt + 0x24);
-	gdm2_fc = mtk_r32(eth, reg_map->gdm1_cnt + 0x64);
+	/* GDM sanity checks */
+	for (i = 0; i < 3; i++) {
+		if (!eth->netdev[i] || !netif_running(eth->netdev[i]))
+			continue;
 
-	if (qfsm_hang && qfwd_hang &&
-	    ((gdm1_tx && gmac1_tx && gdm1_fc < 1) ||
-	     (gdm2_tx && gmac2_tx && gdm2_fc < 1))) {
-		if (++eth->reset.qdma_hang_count > 2) {
-			eth->reset.qdma_hang_count = 0;
-			ret = true;
+		hw_stats = eth->mac[i]->hw_stats;
+
+		txgp_cnt = hw_stats->tx_packets;
+		rxgp_cnt = hw_stats->rx_packets;
+		rxfc_cnt = hw_stats->rx_flow_control_packets;
+
+		gdm_rxfc |= !!(rxfc_cnt - eth->reset.gdm_rxfc_cnt[i]);
+		iq_hang = !!(mtk_get_iq_sta(eth, PSE_GDM_PORT(i)));
+		oq_hang = !!(mtk_get_oq_sta(eth, PSE_GDM_PORT(i)));
+
+		if (mtk_interface_mode_is_xgmii(eth->mac[i]->interface))
+			goto skip_gmac;
+
+		/* GMAC Tx */
+		gmac_tx = FIELD_GET(GENMASK(31, 24), mtk_r32(eth, MTK_MAC_FSM(i))) != 1;
+		if (oq_hang && gmac_tx && (txgp_cnt == eth->reset.gdm_txgp_cnt[i]) &&
+		    (rxfc_cnt == eth->reset.gdm_rxfc_cnt[i])) {
+			if (++eth->reset.mac_tx_hang_count[i] > 2) {
+				dev_warn(eth->dev, "detect GMAC%d Tx hang!\n", i + 1);
+				eth->reset.mac_tx_hang_count[i] = 0;
+				ret = true;
+			}
+			goto out;
 		}
-		goto out;
+		eth->reset.mac_tx_hang_count[i] = 0;
+
+		/* GMAC Rx */
+		gmac_rx = FIELD_GET(GENMASK(23, 16), mtk_r32(eth, MTK_MAC_FSM(i))) != 1;
+		if (gmac_rx && (rxgp_cnt == eth->reset.gdm_rxgp_cnt[i])) {
+			if (++eth->reset.mac_rx_hang_count[i] > 2) {
+				dev_warn(eth->dev, "detect GMAC%d Rx hang!\n", i + 1);
+				eth->reset.mac_rx_hang_count[i] = 0;
+				ret = true;
+			}
+			eth->reset.gdm_txgp_cnt[i] = txgp_cnt;
+			eth->reset.gdm_rxfc_cnt[i] = rxfc_cnt;
+			goto out;
+		}
+		eth->reset.mac_rx_hang_count[i] = 0;
+
+skip_gmac:
+		/* GDM Tx */
+		val = mtk_r32(eth, MTK_FE_GDM_FSM(i));
+		gdm_txfsm = FIELD_GET(GENMASK(19, 16), val);
+		gdm_txpar = FIELD_GET(GENMASK(23, 20), val);
+		if (oq_hang && (txgp_cnt == eth->reset.gdm_txgp_cnt[i]) &&
+		    (rxfc_cnt == eth->reset.gdm_rxfc_cnt[i]) &&
+		    (gdm_txfsm == eth->reset.gdm_txfsm[i] && gdm_txfsm == 3) &&
+		    (gdm_txpar == eth->reset.gdm_txpar[i] && gdm_txpar != 0)) {
+			if (++eth->reset.gdm_tx_hang_count[i] > 2) {
+				dev_warn(eth->dev, "detect GDM%d Tx hang!\n", i + 1);
+				eth->reset.gdm_tx_hang_count[i] = 0;
+				ret = true;
+			}
+			eth->reset.gdm_rxgp_cnt[i] = rxgp_cnt;
+			goto out;
+		}
+		eth->reset.gdm_tx_hang_count[i] = 0;
+		eth->reset.gdm_txfsm[i] = gdm_txfsm;
+		eth->reset.gdm_txpar[i] = gdm_txpar;
+		eth->reset.gdm_txgp_cnt[i] = txgp_cnt;
+		eth->reset.gdm_rxfc_cnt[i] = rxfc_cnt;
+
+		if (!mtk_interface_mode_is_xgmii(eth->mac[i]->interface)) {
+			eth->reset.gdm_rxgp_cnt[i] = rxgp_cnt;
+			continue;
+		}
+
+		/* GDM Rx */
+		gdm_rxfsm = FIELD_GET(GENMASK(7, 0), mtk_r32(eth, MTK_FE_GDM_FSM(i)));
+		if (iq_hang && (rxgp_cnt == eth->reset.gdm_rxgp_cnt[i]) &&
+		    ((gdm_rxfsm == eth->reset.gdm_rxfsm[i]) &&
+		     (gdm_rxfsm == 0x23 || gdm_rxfsm == 0x24))) {
+			if (++eth->reset.gdm_rx_hang_count[i] > 2) {
+				dev_warn(eth->dev, "detect GDM%d Rx hang!\n", i + 1);
+				eth->reset.gdm_rx_hang_count[i] = 0;
+				ret = true;
+			}
+			goto out;
+		}
+		eth->reset.gdm_rx_hang_count[i] = 0;
+		eth->reset.gdm_rxfsm[i] = gdm_rxfsm;
+		eth->reset.gdm_rxgp_cnt[i] = rxgp_cnt;
 	}
 
 	/* ADMA sanity checks */
-	oq_hang = !!(mtk_r32(eth, reg_map->pse_oq_sta) & GENMASK(8, 0));
-	cdm1_busy = !!(mtk_r32(eth, MTK_FE_CDM1_FSM) & GENMASK(31, 16));
-	adma_busy = !(mtk_r32(eth, reg_map->pdma.adma_rx_dbg0) & GENMASK(4, 0)) &&
-		    !(mtk_r32(eth, reg_map->pdma.adma_rx_dbg0) & BIT(6));
+	adma_en = FIELD_GET(MTK_RX_DMA_EN, mtk_r32(eth, reg_map->pdma.glo_cfg));
 
-	if (oq_hang && cdm1_busy && adma_busy) {
+	for (i = 0; i < 4; i++) {
+		if (!mtk_r32(eth, reg_map->pdma.rx_ptr + (i * 0x10)))
+			continue;
+
+		if (mtk_r32(eth, reg_map->pdma.pcrx_ptr + (i * 0x10)) ==
+		    mtk_r32(eth, reg_map->pdma.pdrx_ptr + (i * 0x10)))
+			adma_full = true;
+
+		adidx = mtk_r32(eth, reg_map->pdma.pdrx_ptr + (i * 0x10));
+		if (adidx != eth->reset.adidx[i])
+			adma_hang = false;
+
+		eth->reset.adidx[i] = adidx;
+	}
+
+	oq_hang = !!(mtk_get_oq_sta(eth, PSE_ADMA_PORT));
+	cdma_rxfsm = FIELD_GET(GENMASK(27, 16), mtk_r32(eth, MTK_FE_CDM1_FSM));
+	if (oq_hang && adma_en && !adma_full && adma_hang &&
+	    ((cdma_rxfsm != 0) && (cdma_rxfsm == eth->reset.cdma_rxfsm))) {
 		if (++eth->reset.adma_hang_count > 2) {
+			dev_warn(eth->dev, "detect ADMA Rx hang!\n");
 			eth->reset.adma_hang_count = 0;
 			ret = true;
 		}
 		goto out;
 	}
-
-	eth->reset.wdma_hang_count = 0;
-	eth->reset.qdma_hang_count = 0;
 	eth->reset.adma_hang_count = 0;
-out:
-	eth->reset.wdidx = wdidx;
+	eth->reset.cdma_rxfsm = cdma_rxfsm;
 
+	/* QDMA sanity checks */
+	val = mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x234);
+	qfsm_hang = !!FIELD_GET(GENMASK(12,8), val);
+
+	qfwd_hang = !mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x308);
+
+	if (!gdm_rxfc && qfsm_hang && qfwd_hang) {
+		if (++eth->reset.qdma_hang_count > 2) {
+			dev_warn(eth->dev, "detect QDMA Tx hang !\n");
+			eth->reset.qdma_hang_count = 0;
+			ret = true;
+		}
+		goto out;
+	}
+	eth->reset.qdma_hang_count = 0;
+
+out:
 	return ret;
 }
 
