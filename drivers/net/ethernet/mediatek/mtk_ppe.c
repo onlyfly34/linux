@@ -580,7 +580,7 @@ int mtk_foe_entry_set_dsa(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 	else
 		l2->etype |= BIT(8);
 
-	entry->ib1 &= ~mtk_get_ib1_vlan_tag_mask(eth);
+	entry->ib1 |= mtk_get_ib1_sp_tag_mask(eth);
 
 	return 0;
 }
@@ -622,12 +622,12 @@ int mtk_foe_entry_set_vlan(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 
 	switch (mtk_get_ib1_vlan_layer(eth, entry->ib1)) {
 	case 0:
-		entry->ib1 |= mtk_get_ib1_vlan_tag_mask(eth) |
-			      mtk_prep_ib1_vlan_layer(eth, 1);
+		entry->ib1 |= mtk_prep_ib1_vlan_layer(eth, 1);
+		l2->etype = ETH_P_8021Q;
 		l2->vlan1 = vid;
 		return 0;
 	case 1:
-		if (!(entry->ib1 & mtk_get_ib1_vlan_tag_mask(eth))) {
+		if (l2->etype != ETH_P_8021Q) {
 			l2->vlan1 = vid;
 			l2->etype |= BIT(8);
 		} else {
@@ -645,8 +645,7 @@ int mtk_foe_entry_set_pppoe(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 {
 	struct mtk_foe_mac_info *l2 = mtk_foe_entry_l2(eth, entry);
 
-	if (!(entry->ib1 & mtk_get_ib1_vlan_layer_mask(eth)) ||
-	    (entry->ib1 & mtk_get_ib1_vlan_tag_mask(eth)))
+	if (!(entry->ib1 & mtk_get_ib1_vlan_layer_mask(eth)))
 		l2->etype = ETH_P_PPP_SES;
 
 	entry->ib1 |= mtk_get_ib1_ppoe_mask(eth);
@@ -1415,7 +1414,8 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
 	if (mtk_is_netsys_v2_or_greater(ppe->eth))
 		val |= MTK_PPE_TB_CFG_INFO_SEL;
 	if (mtk_is_netsys_v3_or_greater(ppe->eth))
-		val |= MTK_PPE_TB_CFG_KEEP_DSCP_ECN_EN;
+		val |= MTK_PPE_TB_CFG_KEEP_DSCP_ECN_EN |
+		       MTK_PPE_TB_CFG_IS_SP_TAG_EN;
 	if (!mtk_is_netsys_v3_or_greater(ppe->eth))
 		val |= MTK_PPE_TB_CFG_ENTRY_80B;
 	ppe_w32(ppe, MTK_PPE_TB_CFG, val);
