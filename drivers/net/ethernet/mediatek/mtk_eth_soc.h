@@ -1913,12 +1913,12 @@ static inline u32 mtk_get_ib1_ppoe_mask(struct mtk_eth *eth)
 	return MTK_FOE_IB1_BIND_PPPOE;
 }
 
-static inline u32 mtk_get_ib1_vlan_tag_mask(struct mtk_eth *eth)
+static inline u32 mtk_get_ib1_sp_tag_mask(struct mtk_eth *eth)
 {
-	if (mtk_is_netsys_v2_or_greater(eth))
-		return MTK_FOE_IB1_BIND_VLAN_TAG_V2;
+	if (mtk_is_netsys_v3_or_greater(eth))
+		return MTK_FOE_IB1_BIND_IS_SP_TAG_V3;
 
-	return MTK_FOE_IB1_BIND_VLAN_TAG;
+	return 0;
 }
 
 static inline u32 mtk_get_ib1_vlan_layer_mask(struct mtk_eth *eth)
