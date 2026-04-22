@@ -388,6 +388,8 @@
 #define MTK_LRO_RING_AGG_CNT_H_OFFSET	(0)
 
 /* QDMA TX Queue Configuration Registers */
+#define MTK_QTX_CFG_HW_RESV	GENMASK(15, 8)
+#define MTK_QTX_CFG_SW_RESV	GENMASK(7, 0)
 #define MTK_QTX_OFFSET		0x10
 #define QDMA_RES_THRES		4
 
@@ -415,8 +417,16 @@
 /* QDMA Page Configuration Register */
 #define MTK_QTX_PER_PAGE	(16)
 
+/* QDMA TX Queue MIB Interface Register */
+#define MTK_MIB_ON_QTX_CFG	BIT(31)
+#define MTK_VQTX_MIB_EN		BIT(28)
+
 /* QDMA TX Scheduler Rate Control Register */
+#define MTK_QDMA_TX_SCH			GENMASK(15, 0)
 #define MTK_QDMA_TX_SCH_MAX_WFQ		BIT(15)
+#define MTK_QDMA_TX_SCH_RATE_EN		BIT(11)
+#define MTK_QDMA_TX_SCH_RATE_MAN	GENMASK(10, 4)
+#define MTK_QDMA_TX_SCH_RATE_EXP	GENMASK(3, 0)
 
 /* QDMA Global Configuration Register */
 #define MTK_RX_2B_OFFSET	BIT(31)
@@ -916,6 +926,7 @@
 #define MTK_FE_CDM4_FSM		0x298
 #define MTK_FE_CDM5_FSM		0x318
 #define MTK_FE_CDM6_FSM		0x328
+#define MTK_FE_CDM7_FSM		0x338
 #define MTK_FE_GDM1_FSM		0x228
 #define MTK_FE_GDM2_FSM		0x22C
 #define MTK_FE_GDM3_FSM		0x23C
@@ -1620,9 +1631,12 @@ struct mtk_reg_map {
 		u32	delay_irq;	/* delay interrupt */
 		u32	fc_th;		/* flow control */
 		u32	int_grp;
+		u32	fsm;
 		u32	hred;		/* interrupt mask */
+		u32	qtx_mib_if;	/* tx queue mib interface */
 		u32	ctx_ptr;	/* tx acquire cpu pointer */
 		u32	dtx_ptr;	/* tx acquire dma pointer */
+		u32	fwd_count;	/* tx forward count */
 		u32	crx_ptr;	/* tx release cpu pointer */
 		u32	drx_ptr;	/* tx release dma pointer */
 		u32	fq_head;	/* fq head pointer */
@@ -1791,6 +1805,7 @@ struct mtk_eth {
 	struct mtk_qdma_shaper		qdma_shaper;
 	struct clk			*clks[MTK_CLK_MAX];
 
+	struct mtk_eth_debugfs		*debugfs;
 	struct mii_bus			*mii_bus;
 	unsigned int			mdc_divider;
 	struct work_struct		pending_work;
@@ -1834,6 +1849,7 @@ struct mtk_eth {
 	struct {
 		struct delayed_work monitor_work;
 		atomic_t force;
+		u32 count[32];
 		u32 wdidx[3];
 		u32 adidx[3];
 		u32 gdm_txgp_cnt[3];
@@ -2065,6 +2081,11 @@ static inline void mtk_pse_gdm_enable(struct mtk_eth *eth, int id, bool enable)
 	else
 		val |= MTK_FE_LINK_DOWN_P(PSE_GDM_PORT(id));
 	mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_GDM_PORT(id)));
+}
+
+static inline void mtk_reset_event_update(struct mtk_eth *eth, u32 id)
+{
+	eth->reset.count[id]++;
 }
 
 int mtk_gmac_sgmii_path_setup(struct mtk_eth *eth, int mac_id);
