@@ -649,6 +649,9 @@
 #define MAC_MSR_DPX		BIT(1)
 #define MAC_MSR_LINK		BIT(0)
 
+/* Mac MIB registers */
+#define MTK_MAC_MIB(x)		(0x10400 + (x * 0x60))
+
 /* TRGMII RXC control register */
 #define TRGMII_RCK_CTRL		0x10300
 #define DQSI0(x)		((x << 0) & GENMASK(6, 0))
@@ -959,10 +962,22 @@ struct mtk_xdp_stats {
 struct mtk_hw_stats {
 	u64 tx_bytes;
 	u64 tx_packets;
+	u64 tx_unicast_bytes;
+	u64 tx_unicast_packets;
+	u64 tx_multicast_bytes;
+	u64 tx_multicast_packets;
+	u64 tx_broadcast_bytes;
+	u64 tx_broadcast_packets;
 	u64 tx_skip;
 	u64 tx_collisions;
 	u64 rx_bytes;
 	u64 rx_packets;
+	u64 rx_unicast_bytes;
+	u64 rx_unicast_packets;
+	u64 rx_multicast_bytes;
+	u64 rx_multicast_packets;
+	u64 rx_broadcast_bytes;
+	u64 rx_broadcast_packets;
 	u64 rx_overflow;
 	u64 rx_fcs_errors;
 	u64 rx_short_errors;
@@ -1978,6 +1993,7 @@ void mtk_stats_update_mac(struct mtk_mac *mac);
 void mtk_w32(struct mtk_eth *eth, u32 val, unsigned reg);
 u32 mtk_r32(struct mtk_eth *eth, unsigned reg);
 u32 mtk_m32(struct mtk_eth *eth, u32 mask, u32 set, unsigned int reg);
+u64 mtk_r64(struct mtk_eth *eth, unsigned reg);
 
 int mtk_gmac_sgmii_path_setup(struct mtk_eth *eth, int mac_id);
 int mtk_gmac_2p5gphy_path_setup(struct mtk_eth *eth, int mac_id);
