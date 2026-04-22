@@ -37,6 +37,7 @@
 #include <linux/genalloc.h>
 
 #include "mtk_eth_soc.h"
+#include "mtk_eth_dbg.h"
 #include "mtk_wed.h"
 
 static int mtk_msg_level = -1;
@@ -89,9 +90,11 @@ static const struct mtk_reg_map mtk_reg_map = {
 		.fc_th		= 0x1a10,
 		.tx_sch_rate	= 0x1a14,
 		.int_grp	= 0x1a20,
+		.fsm		= 0x1a34,
 		.hred		= 0x1a44,
 		.ctx_ptr	= 0x1b00,
 		.dtx_ptr	= 0x1b04,
+		.fwd_count	= 0x1b08,
 		.crx_ptr	= 0x1b10,
 		.drx_ptr	= 0x1b14,
 		.fq_head	= 0x1b20,
@@ -165,9 +168,12 @@ static const struct mtk_reg_map mt7986_reg_map = {
 		.delay_irq	= 0x460c,
 		.fc_th		= 0x4610,
 		.int_grp	= 0x4620,
+		.fsm		= 0x4634,
 		.hred		= 0x4644,
+		.qtx_mib_if	= 0x46bc,
 		.ctx_ptr	= 0x4700,
 		.dtx_ptr	= 0x4704,
+		.fwd_count	= 0x4708,
 		.crx_ptr	= 0x4710,
 		.drx_ptr	= 0x4714,
 		.fq_head	= 0x4720,
@@ -230,9 +236,12 @@ static const struct mtk_reg_map mt7988_reg_map = {
 		.delay_irq	= 0x460c,
 		.fc_th		= 0x4610,
 		.int_grp	= 0x4620,
+		.fsm		= 0x4634,
 		.hred		= 0x4644,
+		.qtx_mib_if	= 0x46bc,
 		.ctx_ptr	= 0x4700,
 		.dtx_ptr	= 0x4704,
+		.fwd_count	= 0x4708,
 		.crx_ptr	= 0x4710,
 		.drx_ptr	= 0x4714,
 		.fq_head	= 0x4720,
@@ -409,8 +418,8 @@ static int mtk_mdio_busy_wait(struct mtk_eth *eth)
 	return ret;
 }
 
-static int _mtk_mdio_write_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg,
-			       u32 write_data)
+int _mtk_mdio_write_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg,
+			u32 write_data)
 {
 	int ret;
 
@@ -433,8 +442,8 @@ static int _mtk_mdio_write_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg,
 	return 0;
 }
 
-static int _mtk_mdio_write_c45(struct mtk_eth *eth, u32 phy_addr,
-			       u32 devad, u32 phy_reg, u32 write_data)
+int _mtk_mdio_write_c45(struct mtk_eth *eth, u32 phy_addr,
+			u32 devad, u32 phy_reg, u32 write_data)
 {
 	int ret;
 
@@ -469,7 +478,7 @@ static int _mtk_mdio_write_c45(struct mtk_eth *eth, u32 phy_addr,
 	return 0;
 }
 
-static int _mtk_mdio_read_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg)
+int _mtk_mdio_read_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg)
 {
 	int ret;
 
@@ -491,8 +500,8 @@ static int _mtk_mdio_read_c22(struct mtk_eth *eth, u32 phy_addr, u32 phy_reg)
 	return mtk_r32(eth, MTK_PHY_IAC) & PHY_IAC_DATA_MASK;
 }
 
-static int _mtk_mdio_read_c45(struct mtk_eth *eth, u32 phy_addr,
-			      u32 devad, u32 phy_reg)
+int _mtk_mdio_read_c45(struct mtk_eth *eth, u32 phy_addr,
+		       u32 devad, u32 phy_reg)
 {
 	int ret;
 
@@ -894,8 +903,10 @@ static void mtk_mac_config(struct phylink_config *config, unsigned int mode,
 			if ((mtk_interface_mode_is_xgmii(mac->interface) ||
 			     mac->interface == PHY_INTERFACE_MODE_NA) &&
 			    !mtk_check_gmac23_idle(mac) &&
-			    !test_bit(MTK_RESETTING, &eth->state))
+			    !test_bit(MTK_RESETTING, &eth->state)) {
+				mtk_reset_event_update(eth, MTK_EVENT_FORCE);
 				schedule_work(&eth->pending_work);
+			}
 		}
 	}
 
@@ -1457,6 +1468,7 @@ static int mtk_set_mac_address(struct net_device *dev, void *p)
 static void mtk_stats_update_gmac_ext(struct mtk_mac *mac)
 {
 	struct mtk_hw_stats *hw_stats = mac->hw_stats;
+	struct mtk_hw_stats prev_hw_stats = *hw_stats;
 
 	hw_stats->rx_unicast_packets +=
 		mtk_r64(mac->hw, MTK_MAC_MIB(mac->id) + 0x00);
@@ -1483,6 +1495,8 @@ static void mtk_stats_update_gmac_ext(struct mtk_mac *mac)
 		mtk_r64(mac->hw, MTK_MAC_MIB(mac->id) + 0x50);
 	hw_stats->tx_broadcast_bytes +=
 		mtk_r64(mac->hw, MTK_MAC_MIB(mac->id) + 0x58);
+
+	mtk_mac_mib_update(mac, &prev_hw_stats, hw_stats);
 }
 
 static void mtk_stats_update_xgmac(struct mtk_mac *mac)
@@ -1537,6 +1551,8 @@ static void mtk_stats_update_xgmac(struct mtk_mac *mac)
 		mtk_r64(mac->hw, MTK_XMAC_MCR(mac->id) + 0x170);
 	hw_stats->tx_broadcast_bytes +=
 		mtk_r64(mac->hw, MTK_XMAC_MCR(mac->id) + 0x178);
+
+	mtk_xfi_mib_update(mac);
 
 	mtk_m32(mac->hw, XMAC_GLB_CNTCLR, 0x1, MTK_XMAC_CNT_CTRL(mac->id));
 }
@@ -3008,6 +3024,12 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
 		if (reason == MTK_PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED)
 			mtk_ppe_check_skb(eth->ppe[ppe_idx], skb, hash);
 
+		if (eth->hwlro && eth->debugfs->hwlro_stats.ebl &&
+		    IS_HW_LRO_RING(ring->ring_no)) {
+			mtk_eth_debugfs_hwlro_stats_update(eth, ring->ring_no, &trxd);
+			mtk_eth_debugfs_hwlro_flush_stats_update(eth, ring->ring_no, &trxd);
+		}
+
 		skb_record_rx_queue(skb, 0);
 		napi_gro_receive(napi, skb);
 
@@ -4405,8 +4427,10 @@ static void mtk_tx_timeout(struct net_device *dev, unsigned int txqueue)
 	eth->netdev[mac->id]->stats.tx_errors++;
 	netif_err(eth, tx_err, dev, "transmit timed out\n");
 
-	if (atomic_read(&eth->reset.force))
+	if (atomic_read(&eth->reset.force)) {
+		mtk_reset_event_update(eth, MTK_EVENT_FORCE);
 		schedule_work(&eth->pending_work);
+	}
 }
 
 static int mtk_get_irqs(struct platform_device *pdev, struct mtk_eth *eth)
@@ -4717,6 +4741,7 @@ static irqreturn_t mtk_handle_fe_irq(struct mtk_eth *eth)
 			mtk_reset_event_name[val]);
 		if (atomic_read(&eth->reset.force) &&
 		    !test_bit(MTK_RESETTING, &eth->state)) {
+			mtk_reset_event_update(eth, val);
 			schedule_work(&eth->pending_work);
 			break;
 		}
@@ -5079,9 +5104,7 @@ static int mtk_open(struct net_device *dev)
 	struct mtk_mac *mac = netdev_priv(dev);
 	struct mtk_eth *eth = mac->hw;
 	struct mtk_mac *target_mac;
-	int i, err, ppe_num;
-
-	ppe_num = eth->soc->ppe_num;
+	int i, err;
 
 	/* we run 2 netdevs on the same dma ring so we only bring it up once */
 	if (!refcount_read(&eth->dma_refcnt)) {
@@ -5098,19 +5121,10 @@ static int mtk_open(struct net_device *dev)
 				continue;
 
 			target_mac = netdev_priv(eth->netdev[i]);
-			if (!soc->offload_version) {
-				target_mac->ppe_idx = 0;
+			if (!soc->offload_version)
 				gdm_config = MTK_GDMA_TO_PDMA;
-			} else if (ppe_num >= 3 && target_mac->id == 2) {
-				target_mac->ppe_idx = 2;
-				gdm_config = soc->reg_map->gdma_to_ppe[2];
-			} else if (ppe_num >= 2 && target_mac->id == 1) {
-				target_mac->ppe_idx = 1;
-				gdm_config = soc->reg_map->gdma_to_ppe[1];
-			} else {
-				target_mac->ppe_idx = 0;
-				gdm_config = soc->reg_map->gdma_to_ppe[0];
-			}
+			else
+				gdm_config = soc->reg_map->gdma_to_ppe[target_mac->ppe_idx];
 
 			if (eth->l4s_toggle)
 				gdm_config = MTK_GDMA_TO_TDMA;
@@ -5536,6 +5550,8 @@ static void mtk_hw_reset(struct mtk_eth *eth)
 {
 	u32 val;
 
+	mtk_reset_event_update(eth, MTK_EVENT_COLD_CNT);
+
 	if (mtk_is_netsys_v2_or_greater(eth))
 		regmap_write(eth->ethsys, ETHSYS_FE_RST_CHK_IDLE_EN, 0);
 
@@ -5579,6 +5595,8 @@ static u32 mtk_hw_reset_read(struct mtk_eth *eth)
 static void mtk_hw_warm_reset(struct mtk_eth *eth)
 {
 	u32 rst_mask, val;
+
+	mtk_reset_event_update(eth, MTK_EVENT_WARM_CNT);
 
 	mtk_hw_dump_partial(eth);
 
@@ -5869,8 +5887,10 @@ static void mtk_hw_reset_monitor_work(struct work_struct *work)
 		goto out;
 
 	/* DMA stuck checks */
-	if (mtk_hw_check_dma_hang(eth) && atomic_read(&eth->reset.force))
+	if (mtk_hw_check_dma_hang(eth) && atomic_read(&eth->reset.force)) {
+		mtk_reset_event_update(eth, MTK_EVENT_FORCE);
 		schedule_work(&eth->pending_work);
+	}
 
 out:
 	schedule_delayed_work(&eth->reset.monitor_work,
@@ -6348,6 +6368,12 @@ static void mtk_restore_qdma_cfg(struct mtk_eth *eth)
 			reg_map->qdma.tx_sch_rate + 0x4);
 }
 
+static int mtk_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
+			      void __user *data, int cmd)
+{
+	return mtk_eth_debugfs_priv_ioctl(dev, ifr, cmd);
+}
+
 static void mtk_prepare_for_reset(struct mtk_eth *eth)
 {
 	struct mtk_mac *mac;
@@ -6394,6 +6420,8 @@ static void mtk_pending_work(struct work_struct *work)
 	struct mtk_eth *eth = container_of(work, struct mtk_eth, pending_work);
 	unsigned long restart = 0;
 	int i;
+
+	mtk_reset_event_update(eth, MTK_EVENT_TOTAL_CNT);
 
 	rtnl_lock();
 	set_bit(MTK_RESETTING, &eth->state);
@@ -6986,6 +7014,7 @@ static const struct net_device_ops mtk_netdev_ops = {
 	.ndo_set_mac_address	= mtk_set_mac_address,
 	.ndo_validate_addr	= eth_validate_addr,
 	.ndo_eth_ioctl		= mtk_do_ioctl,
+	.ndo_siocdevprivate	= mtk_siocdevprivate,
 	.ndo_change_mtu		= mtk_change_mtu,
 	.ndo_tx_timeout		= mtk_tx_timeout,
 	.ndo_get_stats64        = mtk_get_stats64,
@@ -7276,6 +7305,16 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
 		mac->dsa_port_rank[i] = i;
 		mac->dsa_port_speed[i] = SPEED_UNKNOWN;
 	}
+
+	/* Default GMAC->PPE mapping; overridable via gdm_ppe_cfg debugfs. */
+	if (!eth->soc->offload_version)
+		mac->ppe_idx = 0;
+	else if (eth->soc->ppe_num >= 3 && id == 2)
+		mac->ppe_idx = 2;
+	else if (eth->soc->ppe_num >= 2 && id == 1)
+		mac->ppe_idx = 1;
+	else
+		mac->ppe_idx = 0;
 
 	pcs_np = of_parse_phandle(mac->of_node, "pcs-handle", 0);
 	if (pcs_np) {
@@ -7876,6 +7915,8 @@ static int mtk_probe(struct platform_device *pdev)
 		for (i = 0; i < ppe_num; i++)
 			mtk_ppe_start(eth->ppe[i]);
 	}
+
+	mtk_eth_debugfs_init(eth);
 
 	/* we run 2 devices on the same DMA ring so we need a dummy device
 	 * for NAPI to work. Allocate it before registering the netdevs so a
