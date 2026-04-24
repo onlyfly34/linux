@@ -1159,6 +1159,41 @@ mtk_wed_dma_disable(struct mtk_wed_device *dev)
 }
 
 static void
+mtk_wed_set_pcie_mask(struct mtk_wed_device *dev, bool enable)
+{
+#define IRQ_MASK_APMCU		0x1000301c
+	unsigned long addr;
+	u32 value;
+
+	if (!dev->wlan.intr_mode)
+		return;
+
+	/* set mask apmcu*/
+	addr = (unsigned long)ioremap(IRQ_MASK_APMCU, 4);
+	value = readl((void *)addr);
+	if (enable)
+		value |= BIT(dev->hw->index);
+	else
+		value &= ~BIT(dev->hw->index);
+
+	writel(value, (void *)addr);
+	iounmap((void *)addr);
+
+	/* set pcie auto clear */
+	addr = (unsigned long)ioremap((dev->hw->pcie_base + 0x1ac), 4);
+	value = readl((void *)addr);
+	if (enable)
+		value |= BIT(3);
+	else
+		value &= ~BIT(3);
+
+	writel(value, (void *)addr);
+	iounmap((void *)addr);
+
+	return;
+}
+
+static void
 mtk_wed_stop(struct mtk_wed_device *dev)
 {
 	mtk_wed_dma_disable(dev);
@@ -1169,6 +1204,7 @@ mtk_wed_stop(struct mtk_wed_device *dev)
 	wdma_w32(dev, MTK_WDMA_INT_MASK, 0);
 	wdma_w32(dev, MTK_WDMA_INT_GRP2, 0);
 
+	mtk_wed_set_pcie_mask(dev, false);
 	if (!mtk_wed_get_rx_capa(dev))
 		return;
 
@@ -1286,8 +1322,9 @@ mtk_wed_bus_init(struct mtk_wed_device *dev)
 				wed_w32(dev, MTK_WED_PCIE_INT_CLR, BIT(24));
 		}
 
-		wed_w32(dev, MTK_WED_PCIE_INT_CTRL,
-			FIELD_PREP(MTK_WED_PCIE_INT_CTRL_POLL_EN, 2));
+		if (!dev->wlan.intr_mode)
+			wed_w32(dev, MTK_WED_PCIE_INT_CTRL,
+				FIELD_PREP(MTK_WED_PCIE_INT_CTRL_POLL_EN, 2));
 
 		/* pcie interrupt control: pola/source selection */
 		wed_set(dev, MTK_WED_PCIE_INT_CTRL,
@@ -2816,6 +2853,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
 
 	mtk_wed_set_512_support(dev, dev->wlan.wcid_512);
 	mtk_wed_amsdu_init(dev);
+	mtk_wed_set_pcie_mask(dev, true);
 
 	mtk_wed_dma_enable(dev);
 	mtk_pse_wdma_enable(dev->hw->eth, dev->wdma_idx, true);
@@ -3251,6 +3289,7 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
 		.msdu_pg_rx_ring_setup = mtk_wed_msdu_pg_rx_ring_setup,
 		.ind_rx_ring_setup = mtk_wed_ind_rx_ring_setup,
 		.rro_3_1_rx_ring_setup = mtk_wed_rro_3_1_rx_ring_setup,
+		.set_pcie_mask = mtk_wed_set_pcie_mask,
 	};
 	struct device_node *eth_np = eth->dev->of_node;
 	struct platform_device *pdev;
