@@ -172,6 +172,7 @@ struct mtk_wed_device {
 		bool msi;
 		bool hif2;
 		bool fc_disable;
+		bool intr_mode;
 
 		u16 token_start;
 		unsigned int nbuf;
@@ -248,6 +249,7 @@ struct mtk_wed_ops {
 				 void __iomem *regs);
 	void (*rro_3_1_rx_ring_setup)(struct mtk_wed_device *dev,
 				      void __iomem *regs);
+	void (*set_pcie_mask)(struct mtk_wed_device *dev, bool enable);
 };
 
 extern const struct mtk_wed_ops __rcu *mtk_soc_wed_ops;
@@ -355,7 +357,8 @@ static inline bool mtk_wed_is_amsdu_supported(struct mtk_wed_device *dev)
 	(_dev)->ops->ind_rx_ring_setup(_dev, _regs)
 #define mtk_wed_device_rro_3_1_rx_ring_setup(_dev, _regs) \
 	(_dev)->ops->rro_3_1_rx_ring_setup(_dev, _regs)
-
+#define mtk_wed_device_set_pcie_mask(_dev, _enable) \
+	(_dev)->ops->set_pcie_mask(_dev, _enable)
 #else
 static inline bool mtk_wed_device_active(struct mtk_wed_device *dev)
 {
@@ -381,6 +384,7 @@ static inline bool mtk_wed_device_active(struct mtk_wed_device *dev)
 #define mtk_wed_device_msdu_pg_rx_ring_setup(_dev, _ring, _regs) -ENODEV
 #define mtk_wed_device_ind_rx_ring_setup(_dev, _regs) -ENODEV
 #define mtk_wed_device_rro_3_1_rx_ring_setup(_dev, _regs) -ENODEV
+#define mtk_wed_device_set_pcie_mask(_dev, _enable)  do {} while (0)
 #endif
 
 #endif
