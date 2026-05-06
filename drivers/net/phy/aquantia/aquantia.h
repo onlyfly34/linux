@@ -10,6 +10,7 @@
 #define AQUANTIA_H
 
 #include <linux/device.h>
+#include <linux/mutex.h>
 #include <linux/phy.h>
 
 /* Vendor specific 1, MDIO_MMD_VEND1 */
@@ -174,10 +175,30 @@ static const struct aqr107_hw_stat aqr107_hw_stats[] = {
 
 #define AQR107_SGMII_STAT_SZ ARRAY_SIZE(aqr107_hw_stats)
 
+struct aqr107_mib_stat {
+	u64 crc8_error_packets;
+	u64 ldpc_error_packets;
+	u64 ls_tx_good_packets;
+	u64 ls_tx_bad_packets;
+	u64 ls_rx_good_packets;
+	u64 ls_rx_bad_packets;
+	u64 ss_tx_good_packets;
+	u64 ss_tx_bad_packets;
+	u64 ss_rx_good_packets;
+	u64 ss_rx_bad_packets;
+};
+
 struct aqr107_priv {
 	u64 sgmii_stats[AQR107_SGMII_STAT_SZ];
 	unsigned long leds_active_low;
 	unsigned long leds_active_high;
+	struct aqr107_mib_stat mib;
+	struct task_struct *mib_thread;
+	struct dentry *mib_file;
+	/* Serializes mib accumulation by mib_thread against the debugfs
+	 * reader, which snapshots and then clears the counters.
+	 */
+	struct mutex mib_lock;
 };
 
 #if IS_REACHABLE(CONFIG_HWMON)
@@ -185,6 +206,9 @@ int aqr_hwmon_probe(struct phy_device *phydev);
 #else
 static inline int aqr_hwmon_probe(struct phy_device *phydev) { return 0; }
 #endif
+
+int aqr_mib_probe(struct phy_device *phydev);
+void aqr_mib_remove(struct phy_device *phydev);
 
 int aqr_firmware_load(struct phy_device *phydev);
 
