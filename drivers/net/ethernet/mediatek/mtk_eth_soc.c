@@ -608,6 +608,37 @@ static bool mtk_check_gmac23_idle(struct mtk_mac *mac)
 	return false;
 }
 
+static int mtk_poll_mac123_idle(struct mtk_mac *mac)
+{
+	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
+	struct mtk_eth *eth = mac->hw;
+	u32 gdm_fsm, gdm_idle;
+	u32 mac_fsm, mac_idle;
+
+	do {
+		gdm_fsm = mtk_r32(eth, MTK_FE_GDM_FSM(mac->id));
+		mac_fsm = mtk_r32(eth, MTK_MAC_FSM(mac->id));
+
+		if (mtk_is_netsys_v3_or_greater(eth) &&
+		    mtk_interface_mode_is_xgmii(mac->interface)) {
+			gdm_idle = ((gdm_fsm & 0x00ffffff) == 0);
+			mac_idle = 1;
+		} else {
+			gdm_idle = ((gdm_fsm & 0xffffffff) == 0);
+			mac_idle = (mac_fsm == 0x01010000 || mac_fsm == 0x01010100);
+		}
+
+		if (gdm_idle && mac_idle)
+			return 0;
+
+		msleep(10);
+	} while (time_before(jiffies, timeout));
+
+	dev_warn(eth->dev, "Timeout waiting for GDM and MAC to become idle: "
+			   "GDM_FSM=0x%08x, MAC_FSM=0x%08x\n", gdm_fsm, mac_fsm);
+	return -ETIMEDOUT;
+}
+
 static struct phylink_pcs *mtk_mac_select_pcs(struct phylink_config *config,
 					      phy_interface_t interface)
 {
@@ -881,6 +912,9 @@ static void mtk_mac_link_down(struct phylink_config *config, unsigned int mode,
 	struct mtk_mac *mac = container_of(config, struct mtk_mac,
 					   phylink_config);
 	struct mtk_eth *eth = mac->hw;
+
+	mtk_poll_mac123_idle(mac);
+	mtk_pse_gdm_enable(mac->hw, mac->id, false);
 
 	if (!mtk_interface_mode_is_xgmii(interface)) {
 		mtk_m32(mac->hw, MAC_MCR_TX_EN | MAC_MCR_RX_EN | MAC_MCR_FORCE_LINK, 0, MTK_MAC_MCR(mac->id));
@@ -1198,7 +1232,7 @@ static void mtk_mac_link_up(struct phylink_config *config,
 	else
 		mtk_gdm_mac_link_up(mac, phy, mode, interface, speed, duplex,
 				    tx_pause, rx_pause);
-
+	mtk_pse_gdm_enable(mac->hw, mac->id, true);
 }
 
 static const struct phylink_mac_ops mtk_phylink_ops = {
