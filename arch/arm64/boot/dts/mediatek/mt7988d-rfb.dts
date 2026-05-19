@@ -64,6 +64,10 @@
  * -ssusb1: usb@11200000 (u2 port and u3 port)
  */
 
+&eth {
+	mediatek,qdma-pkt-rx-wdone;
+};
+
 &pcie1 {
 	status = "disabled";
 };
