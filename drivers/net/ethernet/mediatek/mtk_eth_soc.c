@@ -4476,6 +4476,9 @@ static int mtk_start_dma(struct mtk_eth *eth)
 			val |= MTK_MUTLI_CNT | MTK_RESV_BUF |
 			       MTK_WCOMP_EN | MTK_DMAD_WR_WDONE |
 			       MTK_CHK_DDONE_EN;
+			if (of_property_read_bool(eth->dev->of_node,
+						  "mediatek,qdma-pkt-rx-wdone"))
+				val |= MTK_PKT_RX_WDONE;
 		} else {
 			val |= MTK_RX_BT_32DWORDS;
 		}
