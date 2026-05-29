@@ -4661,7 +4661,7 @@ static int mtk_open(struct net_device *dev)
 	struct mtk_mac *mac = netdev_priv(dev);
 	struct mtk_eth *eth = mac->hw;
 	struct mtk_mac *target_mac;
-	int i, err, ppe_num, mtu;
+	int i, err, ppe_num;
 
 	ppe_num = eth->soc->ppe_num;
 
@@ -4702,10 +4702,6 @@ static int mtk_open(struct net_device *dev)
 
 			mtk_gdm_config(eth, target_mac->id, gdm_config);
 		}
-
-		mtu = mtk_max_gmac_mtu(eth);
-		for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-			mtk_ppe_update_mtu(eth->ppe[i], mtu);
 
 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_HWTSTAMP))
 			mtk_ptp_clock_init(eth);
@@ -5781,7 +5777,6 @@ static int mtk_change_mtu(struct net_device *dev, int new_mtu)
 	struct mtk_eth *eth = mac->hw;
 	u32 length, rx_buf_len;
 	u32 old_mtu, max_mtu;
-	int i;
 
 	old_mtu = dev->mtu;
 	WRITE_ONCE(dev->mtu, new_mtu);
@@ -5795,9 +5790,6 @@ static int mtk_change_mtu(struct net_device *dev, int new_mtu)
 		netdev_err(dev, "Invalid MTU for XDP mode\n");
 		return -EINVAL;
 	}
-
-	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-		mtk_ppe_update_mtu(eth->ppe[i], max_mtu);
 
 	rx_buf_len = eth->rx_buf_len;
 
