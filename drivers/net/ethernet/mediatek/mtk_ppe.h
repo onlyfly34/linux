@@ -373,6 +373,7 @@ struct mtk_ppe {
 	int version;
 	char dirname[5];
 	bool accounting;
+	u8 hash_mode;
 
 	void *foe_table;
 	dma_addr_t foe_phys;
