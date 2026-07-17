@@ -307,7 +307,7 @@ static void mtk_ppe_cache_enable(struct mtk_ppe *ppe, bool enable)
 		enable * MTK_PPE_CACHE_CTL_EN);
 }
 
-static u32 mtk_ppe_hash_entry(struct mtk_eth *eth, struct mtk_foe_entry *e)
+static u32 mtk_ppe_hash_normal_key(struct mtk_eth *eth, struct mtk_foe_entry *e)
 {
 	u32 hv1, hv2, hv3;
 	u32 hash;
@@ -342,6 +342,48 @@ static u32 mtk_ppe_hash_entry(struct mtk_eth *eth, struct mtk_foe_entry *e)
 	hash ^= hv1 ^ hv2 ^ hv3;
 	hash ^= hash >> 16;
 	hash <<= (ffs(eth->soc->hash_offset) - 1);
+
+	return hash;
+}
+
+static u32 mtk_ppe_hash_entry(struct mtk_ppe *ppe, struct mtk_foe_entry *e)
+{
+	struct mtk_eth *eth = ppe->eth;
+	bool ipv6 = mtk_get_ib1_pkt_type(eth, e->ib1) >
+		    MTK_PPE_PKT_TYPE_IPV4_DSLITE;
+	u8 mode = ppe->hash_mode;
+	u32 hash;
+
+	switch (mode) {
+	case MTK_PPE_HASH_DBG_NORMAL:
+		hash = mtk_ppe_hash_normal_key(eth, e);
+		break;
+	case MTK_PPE_HASH_DBG_SPORT:
+		hash = ipv6 ? e->ipv6.src_port : e->ipv4.orig.src_port;
+		break;
+	case MTK_PPE_HASH_DBG_DPORT:
+		hash = ipv6 ? e->ipv6.dest_port : e->ipv4.orig.dest_port;
+		break;
+	/*
+	 * SIP/DIP simple hash is only defined for the matching L3 type. For the
+	 * other type we deliberately return 0 here.
+	 */
+	case MTK_PPE_HASH_DBG_IP4_SIP:
+		hash = ipv6 ? 0 : e->ipv4.orig.src_ip;
+		break;
+	case MTK_PPE_HASH_DBG_IP4_DIP:
+		hash = ipv6 ? 0 : e->ipv4.orig.dest_ip;
+		break;
+	case MTK_PPE_HASH_DBG_IP6_SIP:
+		hash = ipv6 ? e->ipv6.src_ip[3] : 0;
+		break;
+	case MTK_PPE_HASH_DBG_IP6_DIP:
+		hash = ipv6 ? e->ipv6.dest_ip[3] : 0;
+		break;
+	default:
+		return 0;
+	}
+
 	hash &= MTK_PPE_ENTRIES - 1;
 
 	return hash;
@@ -1095,7 +1137,7 @@ int mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
 	if (type == MTK_PPE_PKT_TYPE_BRIDGE)
 		return mtk_foe_entry_commit_l2(ppe, entry);
 
-	hash = mtk_ppe_hash_entry(ppe->eth, &entry->data);
+	hash = mtk_ppe_hash_entry(ppe, &entry->data);
 	entry->hash = 0xffff;
 	spin_lock_bh(&ppe_lock);
 	hlist_add_head(&entry->list, &ppe->foe_flow[hash / soc->hash_offset]);
@@ -1412,7 +1454,9 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
 	      FIELD_PREP(MTK_PPE_TB_CFG_ENTRY_NUM,
 			 MTK_PPE_ENTRIES_SHIFT);
 	if (mtk_is_netsys_v2_or_greater(ppe->eth))
-		val |= MTK_PPE_TB_CFG_INFO_SEL;
+		val |= MTK_PPE_TB_CFG_INFO_SEL |
+		       FIELD_PREP(MTK_PPE_TB_CFG_HASH_DBG,
+				  ppe->hash_mode);
 	if (mtk_is_netsys_v3_or_greater(ppe->eth))
 		val |= MTK_PPE_TB_CFG_KEEP_DSCP_ECN_EN |
 		       MTK_PPE_TB_CFG_IS_SP_TAG_EN;

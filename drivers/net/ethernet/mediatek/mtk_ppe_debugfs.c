@@ -6,6 +6,7 @@
 #include <linux/inet.h>
 
 #include <net/ipv6.h>
+#include <net/netfilter/nf_flow_table.h>
 
 #include "mtk_eth_soc.h"
 #include "mtk_ppe_regs.h"
@@ -416,6 +417,87 @@ static const struct file_operations mtk_ppe_internal_debugfs_l4s_fops = {
 	.release = single_release,
 };
 
+static const char * const mtk_ppe_hash_mode_str[] = {
+	[MTK_PPE_HASH_DBG_NORMAL]   = "Normal",
+	[MTK_PPE_HASH_DBG_SPORT]    = "Source port[15:0]",
+	[MTK_PPE_HASH_DBG_IP4_SIP]  = "IPv4 source IP[15:0]",
+	[MTK_PPE_HASH_DBG_IP6_SIP]  = "IPv6 source IP[15:0]",
+	[MTK_PPE_HASH_DBG_DPORT]    = "Destination port[15:0]",
+	[MTK_PPE_HASH_DBG_IP4_DIP]  = "IPv4 destination IP[15:0]",
+	[MTK_PPE_HASH_DBG_IP6_DIP]  = "IPv6 destination IP[15:0]",
+};
+
+static int
+mtk_ppe_internal_debugfs_show_hash(struct seq_file *m, void *private)
+{
+	struct mtk_eth *eth = m->private;
+	u8 mode = eth->ppe[0] ? eth->ppe[0]->hash_mode : 0;
+	unsigned int i;
+
+	seq_printf(m, "PPE hash mode = %d (%s)\n", mode,
+		   mtk_ppe_hash_mode_str[mode]);
+	seq_puts(m, "[hash mode]\n");
+	for (i = 0; i < ARRAY_SIZE(mtk_ppe_hash_mode_str); i++)
+		seq_printf(m, "\t%u\t%s\n", i, mtk_ppe_hash_mode_str[i]);
+
+	return 0;
+}
+
+static int
+mtk_ppe_internal_debugfs_open_hash(struct inode *inode, struct file *file)
+{
+	return single_open(file, mtk_ppe_internal_debugfs_show_hash,
+			   inode->i_private);
+}
+
+static ssize_t
+mtk_ppe_internal_debugfs_write_hash(struct file *file, const char __user *buffer,
+				    size_t count, loff_t *data)
+{
+	struct seq_file *m = file->private_data;
+	struct mtk_eth *eth = m->private;
+	char buf[8] = {0};
+	u32 mode;
+	int i;
+
+	if (count >= sizeof(buf) || copy_from_user(buf, buffer, count))
+		return -EFAULT;
+
+	if (kstrtouint(buf, 0, &mode))
+		return -EINVAL;
+
+	if (mode >= MTK_PPE_HASH_DBG_MAX) {
+		pr_err("Invalid hash mode %u\n", mode);
+		mtk_ppe_internal_debugfs_show_hash(m, NULL);
+		return -EINVAL;
+	}
+
+	for (i = 0; i < eth->soc->ppe_num; i++) {
+		if (!eth->ppe[i])
+			continue;
+
+		eth->ppe[i]->hash_mode = mode;
+		ppe_m32(eth->ppe[i], MTK_PPE_TB_CFG, MTK_PPE_TB_CFG_HASH_DBG,
+			FIELD_PREP(MTK_PPE_TB_CFG_HASH_DBG, mode));
+	}
+
+	/* flush all offloaded flows so they are re-learned under the new mode */
+	nf_flow_table_cleanup(NULL);
+
+	pr_info("PPE hash mode set to %u (%s)\n", mode,
+		mtk_ppe_hash_mode_str[mode]);
+
+	return count;
+}
+
+static const struct file_operations mtk_ppe_internal_debugfs_hash_fops = {
+	.open = mtk_ppe_internal_debugfs_open_hash,
+	.read = seq_read,
+	.write = mtk_ppe_internal_debugfs_write_hash,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
 static int
 mtk_ppe_internal_debugfs_foe_all_show(struct seq_file *m, void *private)
 {
@@ -559,6 +641,9 @@ int mtk_ppe_internal_debugfs_init(struct mtk_eth *eth)
 			    &mtk_ppe_internal_debugfs_dscp_fops);
 	debugfs_create_file("qos_toggle", S_IRUGO, root, eth,
 			    &mtk_ppe_internal_debugfs_qos_fops);
+	if (mtk_is_netsys_v2_or_greater(eth))
+		debugfs_create_file("hash_mode", S_IRUGO, root, eth,
+				    &mtk_ppe_internal_debugfs_hash_fops);
 	/* only mt7988 can support l4s through tops */
 	if (eth->soc->caps == MT7988_CAPS)
 		debugfs_create_file("l4s_toggle", S_IRUGO, root, eth,
