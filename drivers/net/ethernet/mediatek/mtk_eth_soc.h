@@ -28,6 +28,14 @@
 #define MTK_MAX_DSA_PORTS	7
 #define MTK_DSA_PORT_MASK	GENMASK(2, 0)
 
+/*
+ * Upper bound on dp->index across all DSA switches we support attaching
+ * to an MT7988 / MT7986 / MT7622 / MT7621 conduit.  Sized to cover the
+ * 16-port MaxLinear MxL862xx with room to spare; increase when a larger
+ * switch needs per-port queue mapping.
+ */
+#define MTK_DSA_USER_PORT_MAX	32
+
 #define MTK_QDMA_NUM_QUEUES	(eth->soc->num_tx_queues)
 #define MTK_QDMA_QUEUE_MASK	(MTK_QDMA_NUM_QUEUES - 1)
 #define MTK_QDMA_PAGE_SIZE	2048
@@ -1784,6 +1792,7 @@ struct mtk_eth {
 	int				ip_align;
 
 	struct metadata_dst		*dsa_meta[MTK_MAX_DSA_PORTS];
+	u8				dsa_queue_count;
 
 	u8				l4s_toggle;
 	struct mtk_ppe			*ppe[3];
@@ -1845,6 +1854,9 @@ struct mtk_mac {
 	int				hwlro_ip_cnt;
 	unsigned int			syscfg0;
 	struct notifier_block		device_notifier;
+	u8				dsa_queue_base;
+	u8				dsa_port_rank[MTK_DSA_USER_PORT_MAX];
+	int				dsa_port_speed[MTK_DSA_USER_PORT_MAX];
 	struct work_struct		ptp_tx_work;
 	struct sk_buff			*ptp_tx_skb;
 	unsigned long			ptp_tx_start;
