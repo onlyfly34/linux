@@ -28,7 +28,7 @@
 #define MTK_MAX_DSA_PORTS	7
 #define MTK_DSA_PORT_MASK	GENMASK(2, 0)
 
-#define MTK_QDMA_NUM_QUEUES	16
+#define MTK_QDMA_NUM_QUEUES	(eth->soc->num_tx_queues)
 #define MTK_QDMA_QUEUE_MASK	(MTK_QDMA_NUM_QUEUES - 1)
 #define MTK_QDMA_PAGE_SIZE	2048
 #define MTK_MAX_RX_LENGTH	1536
@@ -1302,8 +1302,8 @@ struct mtk_napi {
 				rate control for the Tx Scheduler
  */
 struct mtk_qdma_params {
-	u32	qtx_cfg[MTK_QDMA_NUM_QUEUES];
-	u32	qtx_sch[MTK_QDMA_NUM_QUEUES];
+	u32	qtx_cfg[128];
+	u32	qtx_sch[128];
 	u32	tx_sch[2];
 };
 
@@ -1316,8 +1316,8 @@ struct mtk_qdma_params {
  */
 struct mtk_qdma_shaper {
 	spinlock_t	lock;
-	atomic_t	refcnt[MTK_QDMA_NUM_QUEUES];
-	u32		speed[MTK_QDMA_NUM_QUEUES];
+	atomic_t	refcnt[128];
+	u32		speed[128];
 	u32		threshold;
 };
 
@@ -1635,6 +1635,7 @@ struct mtk_soc_data {
 	u8		hash_offset;
 	u8		version;
 	u8		ppe_num;
+	u16		num_tx_queues;
 	u16		foe_entry_size;
 	netdev_features_t hw_features;
 	bool		has_accounting;

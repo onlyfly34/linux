@@ -1122,8 +1122,10 @@ static void mtk_set_queue_speed(struct mtk_eth *eth, unsigned int idx,
 		eth->qdma_shaper.speed[idx] = speed;
 
 out:
-	ofs = MTK_QTX_OFFSET * idx;
+	mtk_w32(eth, idx / MTK_QTX_PER_PAGE, soc->reg_map->qdma.page);
+	ofs = MTK_QTX_OFFSET * (idx % MTK_QTX_PER_PAGE);
 	mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
+	mtk_w32(eth, 0, soc->reg_map->qdma.page);
 }
 
 static void mtk_gdm_mac_setup_eee(struct mtk_mac *mac, bool enable)
@@ -3361,7 +3363,11 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
 			soc->reg_map->qdma.crx_ptr);
 		mtk_w32(eth, ring->last_free_ptr, soc->reg_map->qdma.drx_ptr);
 
-		for (i = 0, ofs = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+		for (i = 0; i < MTK_QDMA_NUM_QUEUES; i++) {
+			mtk_w32(eth, i / MTK_QTX_PER_PAGE,
+				soc->reg_map->qdma.page);
+			ofs = MTK_QTX_OFFSET * (i % MTK_QTX_PER_PAGE);
+
 			val = (QDMA_RES_THRES << 8) | QDMA_RES_THRES;
 			mtk_w32(eth, val, soc->reg_map->qdma.qtx_cfg + ofs);
 
@@ -3379,8 +3385,9 @@ static int mtk_tx_alloc(struct mtk_eth *eth)
 			if (mtk_is_netsys_v1(eth))
 				val |= MTK_QTX_SCH_LEAKY_BUCKET_EN;
 			mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
-			ofs += MTK_QTX_OFFSET;
 		}
+		mtk_w32(eth, 0, soc->reg_map->qdma.page);
+
 		val = MTK_QDMA_TX_SCH_MAX_WFQ | (MTK_QDMA_TX_SCH_MAX_WFQ << 16);
 		mtk_w32(eth, val, soc->reg_map->qdma.tx_sch_rate);
 		if (mtk_is_netsys_v2_or_greater(eth))
@@ -6563,8 +6570,9 @@ static int mtk_set_rxfh(struct net_device *dev, struct ethtool_rxfh_param *rxfh,
 static u16 mtk_select_queue(struct net_device *dev, struct sk_buff *skb,
 			    struct net_device *sb_dev)
 {
-	u32 mark = skb->mark & MTK_QDMA_QUEUE_MASK;
 	struct mtk_mac *mac = netdev_priv(dev);
+	struct mtk_eth *eth = mac->hw;
+	u32 mark = skb->mark & MTK_QDMA_QUEUE_MASK;
 	unsigned int queue = 0;
 
 	if (mark > 0 && mark < dev->num_tx_queues)
@@ -7618,6 +7626,7 @@ static const struct mtk_soc_data mt2701_data = {
 	.required_clks = MT7623_CLKS_BITMAP,
 	.required_pctl = true,
 	.version = 1,
+	.num_tx_queues = 16,
 	.rss_num = 0,
 	.tx = {
 		DESC_SIZE(struct mtk_tx_dma),
@@ -7642,6 +7651,7 @@ static const struct mtk_soc_data mt7621_data = {
 	.required_clks = MT7621_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 1,
+	.num_tx_queues = 16,
 	.offload_version = 1,
 	.ppe_num = 1,
 	.hash_offset = 2,
@@ -7671,6 +7681,7 @@ static const struct mtk_soc_data mt7622_data = {
 	.required_clks = MT7622_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 1,
+	.num_tx_queues = 16,
 	.offload_version = 2,
 	.ppe_num = 1,
 	.hash_offset = 2,
@@ -7700,6 +7711,7 @@ static const struct mtk_soc_data mt7623_data = {
 	.required_clks = MT7623_CLKS_BITMAP,
 	.required_pctl = true,
 	.version = 1,
+	.num_tx_queues = 16,
 	.offload_version = 1,
 	.ppe_num = 1,
 	.hash_offset = 2,
@@ -7731,6 +7743,7 @@ static const struct mtk_soc_data mt7629_data = {
 	.required_pctl = false,
 	.has_accounting = true,
 	.version = 1,
+	.num_tx_queues = 16,
 	.rss_num = 0,
 	.tx = {
 		DESC_SIZE(struct mtk_tx_dma),
@@ -7756,6 +7769,7 @@ static const struct mtk_soc_data mt7981_data = {
 	.required_clks = MT7981_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 2,
+	.num_tx_queues = 16,
 	.offload_version = 2,
 	.ppe_num = 2,
 	.hash_offset = 4,
@@ -7786,6 +7800,7 @@ static const struct mtk_soc_data mt7986_data = {
 	.required_clks = MT7986_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 2,
+	.num_tx_queues = 16,
 	.offload_version = 2,
 	.ppe_num = 2,
 	.hash_offset = 4,
@@ -7816,6 +7831,7 @@ static const struct mtk_soc_data mt7987_data = {
 	.required_clks = MT7987_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 3,
+	.num_tx_queues = 16,
 	.offload_version = 2,
 	.ppe_num = 2,
 	.hash_offset = 4,
@@ -7846,6 +7862,7 @@ static const struct mtk_soc_data mt7988_data = {
 	.required_clks = MT7988_CLKS_BITMAP,
 	.required_pctl = false,
 	.version = 3,
+	.num_tx_queues = 32,
 	.offload_version = 2,
 	.ppe_num = 3,
 	.hash_offset = 4,
