@@ -14,6 +14,7 @@
 #include <net/netfilter/nf_flow_table.h>
 #include <net/dsa.h>
 #include <linux/dsa/8021q.h>
+#include <net/cfg80211.h>
 #include "mtk_eth_soc.h"
 #include "mtk_wed.h"
 
@@ -458,6 +459,21 @@ mtk_flow_is_valid_idev(const struct mtk_eth *eth, const struct net_device *idev)
 	return false;
 }
 
+/* Check whether @dev is a station-mode port without 4-address support, e.g. an
+ * apcli uplink.
+ */
+static bool
+mtk_flow_is_dev_3addr_sta(const struct net_device *dev)
+{
+#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
+	struct wireless_dev *wdev = dev ? dev->ieee80211_ptr : NULL;
+
+	return wdev && wdev->iftype == NL80211_IFTYPE_STATION && !wdev->use_4addr;
+#else
+	return false;
+#endif
+}
+
 static bool
 mtk_is_464xlat_offloadable(struct mtk_eth *eth, struct mtk_foe_entry *entry)
 {
@@ -756,6 +772,13 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 		else if (addr_type == FLOW_DISSECTOR_KEY_IPV6_ADDRS)
 			offload_type = MTK_PPE_PKT_TYPE_464XLAT_46;
 	}
+
+	/* Frames leaving a 3-address station-mode port must be sourced from the
+	 * port's own address, so rewrite the source MAC to @odev's.
+	 */
+	if (offload_type != MTK_PPE_PKT_TYPE_BRIDGE &&
+	    mtk_flow_is_dev_3addr_sta(odev))
+		ether_addr_copy(data.eth.h_source, odev->dev_addr);
 
 	if (!is_valid_ether_addr(data.eth.h_source) ||
 	    !is_valid_ether_addr(data.eth.h_dest))
