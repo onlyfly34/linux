@@ -68,10 +68,10 @@ static const u8 dsa_r50ohm_table[] = {
 	14,  12,  11,   9
 };
 
-static int en8855_get_r50ohm_val(struct device *dev, const char *calib_name,
+static int an8855_get_r50ohm_val(struct device *dev, const char *calib_name,
 				 u8 *dest)
 {
-	u32 shift_sel, val;
+	u32 shift_sel, val = 0;
 	int ret;
 	int i;
 
@@ -151,19 +151,19 @@ static int an8855_config_init(struct phy_device *phydev)
 	if (priv && phydev->dev_flags & AN8855_PHY_FLAGS_EN_CALIBRATION) {
 		u8 *calibration_data = priv->calibration_data;
 
-		ret = en8855_get_r50ohm_val(dev, "tx_a", &calibration_data[0]);
+		ret = an8855_get_r50ohm_val(dev, "tx_a", &calibration_data[0]);
 		if (ret)
 			return ret;
 
-		ret = en8855_get_r50ohm_val(dev, "tx_b", &calibration_data[1]);
+		ret = an8855_get_r50ohm_val(dev, "tx_b", &calibration_data[1]);
 		if (ret)
 			return ret;
 
-		ret = en8855_get_r50ohm_val(dev, "tx_c", &calibration_data[2]);
+		ret = an8855_get_r50ohm_val(dev, "tx_c", &calibration_data[2]);
 		if (ret)
 			return ret;
 
-		ret = en8855_get_r50ohm_val(dev, "tx_d", &calibration_data[3]);
+		ret = an8855_get_r50ohm_val(dev, "tx_d", &calibration_data[3]);
 		if (ret)
 			return ret;
 

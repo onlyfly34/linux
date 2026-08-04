@@ -10,6 +10,9 @@
 #include <linux/phy.h>
 #include <linux/regmap.h>
 
+/* Airoha MFD driver version for DSA */
+#define ARHT_MFD_DRIVER_FOR_DSA_VER	"2.0.3"
+
 static const struct mfd_cell an8855_mfd_devs[] = {
 	{
 		.name = "an8855-efuse",
@@ -70,7 +73,7 @@ static int an8855_mii_read32(struct mii_bus *bus, u8 phy_id, u32 reg,
 		goto err;
 	}
 
-	*val = ((u16)hi << 16) | ((u16)lo & 0xffff);
+	*val = ((u32)hi << 16) | ((u16)lo & 0xffff);
 
 	return 0;
 err:
@@ -245,10 +248,13 @@ static int an8855_mfd_probe(struct mdio_device *mdiodev)
 	/* no DMA for mdiobus, mute warning for DMA mask not set */
 	priv->dev->dma_mask = &priv->dev->coherent_dma_mask;
 
+	dev_info(priv->dev, "Airoha MFD driver for DSA, version %s\n",
+			ARHT_MFD_DRIVER_FOR_DSA_VER);
+
 	regmap = devm_regmap_init(priv->dev, NULL, priv,
 				  &an8855_regmap_config);
 	if (IS_ERR(regmap))
-		dev_err_probe(priv->dev, PTR_ERR(priv->dev),
+		return dev_err_probe(priv->dev, PTR_ERR(regmap),
 			      "regmap initialization failed\n");
 
 	dev_set_drvdata(&mdiodev->dev, priv);
