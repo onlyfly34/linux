@@ -9,11 +9,16 @@
 
 #include <linux/bitfield.h>
 
+
+#define BITS(m, n)	 (~(BIT(m) - 1) & ((BIT(n) - 1) | BIT(n)))
+
 #define AN8855_NUM_PORTS		6
 #define AN8855_CPU_PORT			5
 #define AN8855_NUM_FDB_RECORDS		2048
 #define AN8855_GPHY_SMI_ADDR_DEFAULT	1
 #define AN8855_PORT_VID_DEFAULT		0
+
+#define AN8855_INTR_ID_DEFAULT	0x6
 
 #define MTK_TAG_LEN			4
 #define AN8855_MAX_MTU			(15360 - ETH_HLEN - ETH_FCS_LEN - MTK_TAG_LEN)
@@ -168,29 +173,29 @@ enum an8855_bpdu_port_fw {
 #define   AN8855_ATC_CMD		GENMASK(2, 0)
 
 enum an8855_fdb_mat_cmds {
-	AND8855_FDB_MAT_ALL = 0,
-	AND8855_FDB_MAT_MAC, /* All MAC address */
-	AND8855_FDB_MAT_DYNAMIC_MAC, /* All Dynamic MAC address */
-	AND8855_FDB_MAT_STATIC_MAC, /* All Static Mac Address */
-	AND8855_FDB_MAT_DIP, /* All DIP/GA address */
-	AND8855_FDB_MAT_DIP_IPV4, /* All DIP/GA IPv4 address */
-	AND8855_FDB_MAT_DIP_IPV6, /* All DIP/GA IPv6 address */
-	AND8855_FDB_MAT_DIP_SIP, /* All DIP_SIP address */
-	AND8855_FDB_MAT_DIP_SIP_IPV4, /* All DIP_SIP IPv4 address */
-	AND8855_FDB_MAT_DIP_SIP_IPV6, /* All DIP_SIP IPv6 address */
-	AND8855_FDB_MAT_MAC_CVID, /* All MAC address with CVID */
-	AND8855_FDB_MAT_MAC_FID, /* All MAC address with Filter ID */
-	AND8855_FDB_MAT_MAC_PORT, /* All MAC address with port */
-	AND8855_FDB_MAT_DIP_SIP_DIP_IPV4, /* All DIP_SIP address with DIP_IPV4 */
-	AND8855_FDB_MAT_DIP_SIP_SIP_IPV4, /* All DIP_SIP address with SIP_IPV4 */
-	AND8855_FDB_MAT_DIP_SIP_DIP_IPV6, /* All DIP_SIP address with DIP_IPV6 */
-	AND8855_FDB_MAT_DIP_SIP_SIP_IPV6, /* All DIP_SIP address with SIP_IPV6 */
+	AN8855_FDB_MAT_ALL = 0,
+	AN8855_FDB_MAT_MAC, /* All MAC address */
+	AN8855_FDB_MAT_DYNAMIC_MAC, /* All Dynamic MAC address */
+	AN8855_FDB_MAT_STATIC_MAC, /* All Static Mac Address */
+	AN8855_FDB_MAT_DIP, /* All DIP/GA address */
+	AN8855_FDB_MAT_DIP_IPV4, /* All DIP/GA IPv4 address */
+	AN8855_FDB_MAT_DIP_IPV6, /* All DIP/GA IPv6 address */
+	AN8855_FDB_MAT_DIP_SIP, /* All DIP_SIP address */
+	AN8855_FDB_MAT_DIP_SIP_IPV4, /* All DIP_SIP IPv4 address */
+	AN8855_FDB_MAT_DIP_SIP_IPV6, /* All DIP_SIP IPv6 address */
+	AN8855_FDB_MAT_MAC_CVID, /* All MAC address with CVID */
+	AN8855_FDB_MAT_MAC_FID, /* All MAC address with Filter ID */
+	AN8855_FDB_MAT_MAC_PORT, /* All MAC address with port */
+	AN8855_FDB_MAT_DIP_SIP_DIP_IPV4, /* All DIP_SIP address with DIP_IPV4 */
+	AN8855_FDB_MAT_DIP_SIP_SIP_IPV4, /* All DIP_SIP address with SIP_IPV4 */
+	AN8855_FDB_MAT_DIP_SIP_DIP_IPV6, /* All DIP_SIP address with DIP_IPV6 */
+	AN8855_FDB_MAT_DIP_SIP_SIP_IPV6, /* All DIP_SIP address with SIP_IPV6 */
 	/* All MAC address with MAC type (dynamic or static) with CVID */
-	AND8855_FDB_MAT_MAC_TYPE_CVID,
+	AN8855_FDB_MAT_MAC_TYPE_CVID,
 	/* All MAC address with MAC type (dynamic or static) with Filter ID */
-	AND8855_FDB_MAT_MAC_TYPE_FID,
+	AN8855_FDB_MAT_MAC_TYPE_FID,
 	/* All MAC address with MAC type (dynamic or static) with port */
-	AND8855_FDB_MAT_MAC_TYPE_PORT,
+	AN8855_FDB_MAT_MAC_TYPE_PORT,
 };
 
 enum an8855_fdb_cmds {
@@ -405,7 +410,7 @@ enum an8855_vlan_port_acc_frm {
 #define   AN8855_PMCR_FORCE_SPEED_2500	FIELD_PREP_CONST(AN8855_PMCR_FORCE_SPEED, 0x3)
 #define   AN8855_PMCR_FORCE_SPEED_1000	FIELD_PREP_CONST(AN8855_PMCR_FORCE_SPEED, 0x2)
 #define   AN8855_PMCR_FORCE_SPEED_100	FIELD_PREP_CONST(AN8855_PMCR_FORCE_SPEED, 0x1)
-#define   AN8855_PMCR_FORCE_SPEED_10	FIELD_PREP_CONST(AN8855_PMCR_FORCE_SPEED, 0x1)
+#define   AN8855_PMCR_FORCE_SPEED_10	FIELD_PREP_CONST(AN8855_PMCR_FORCE_SPEED, 0x0)
 #define   AN8855_PMCR_FORCE_FDX		BIT(25)
 #define   AN8855_PMCR_FORCE_LNK		BIT(24)
 #define   AN8855_PMCR_IFG_XMIT		GENMASK(21, 20)
@@ -419,8 +424,8 @@ enum an8855_vlan_port_acc_frm {
 #define   AN8855_PMCR_FORCE_EEE2P5G	BIT(8)
 #define   AN8855_PMCR_FORCE_EEE1G	BIT(7)
 #define   AN8855_PMCR_FORCE_EEE100	BIT(6)
-#define   AN8855_PMCR_TX_FC_EN		BIT(5)
-#define   AN8855_PMCR_RX_FC_EN		BIT(4)
+#define   AN8855_PMCR_RX_FC_EN		BIT(5)
+#define   AN8855_PMCR_TX_FC_EN		BIT(4)
 
 #define AN8855_PMSR_P(x)		(0x10210010 + (x) * 0x200)
 #define   AN8855_PMSR_SPEED		GENMASK(30, 28)
@@ -465,6 +470,7 @@ enum an8855_vlan_port_acc_frm {
 #define   AN8855_MAX_RX_PKT_JUMBO	FIELD_PREP_CONST(AN8855_MAX_RX_PKT_LEN, 0x3)
 
 #define AN8855_CKGCR			0x10213e1c
+#define   AN8855_LPI_TXIDLE_THD			14
 #define   AN8855_LPI_TXIDLE_THD_MASK	GENMASK(31, 14)
 #define   AN8855_CKG_LNKDN_PORT_STOP	BIT(1)
 #define   AN8855_CKG_LNKDN_GLB_STOP	BIT(0)
@@ -487,7 +493,7 @@ enum an8855_vlan_port_acc_frm {
 #define   AN8855_PORT_MIB_TX_PKT_SZ_64	0x30
 #define   AN8855_PORT_MIB_TX_PKT_SZ_65_TO_127 0x34
 #define   AN8855_PORT_MIB_TX_PKT_SZ_128_TO_255 0x38
-#define   AN8855_PORT_MIB_TX_PKT_SZ_256_TO_511 0x3
+#define   AN8855_PORT_MIB_TX_PKT_SZ_256_TO_511 0x3C
 #define   AN8855_PORT_MIB_TX_PKT_SZ_512_TO_1023 0x40
 #define   AN8855_PORT_MIB_TX_PKT_SZ_1024_TO_1518 0x44
 #define   AN8855_PORT_MIB_TX_PKT_SZ_1519_TO_MAX 0x48
@@ -751,6 +757,138 @@ struct an8855_mib_desc {
 	const char *name;
 };
 
+/* Definition of LED */
+#define LED_ON_EVENT	(LED_ON_EVT_LINK_1000M | \
+			LED_ON_EVT_LINK_100M | LED_ON_EVT_LINK_10M |\
+			LED_ON_EVT_LINK_HD | LED_ON_EVT_LINK_FD)
+
+#define LED_BLK_EVENT	(LED_BLK_EVT_1000M_TX_ACT | \
+			LED_BLK_EVT_1000M_RX_ACT | \
+			LED_BLK_EVT_100M_TX_ACT | \
+			LED_BLK_EVT_100M_RX_ACT | \
+			LED_BLK_EVT_10M_TX_ACT | \
+			LED_BLK_EVT_10M_RX_ACT)
+
+#define LED_FREQ	AIR_LED_BLK_DUR_64M
+
+/* PHY DEV 0x1e Register bitmap of define */
+#define PHY_DEV1E			0x1e
+/* PHY TX PAIR DELAY SELECT Register */
+#define PHY_TX_PAIR_DLY_SEL_GBE		0x013
+
+/* PHY LED Register bitmap of define */
+#define PHY_LED_CTRL_SELECT		0x3e8
+#define PHY_SINGLE_LED_ON_CTRL(i)	(0x3e0 + ((i) * 2))
+#define PHY_SINGLE_LED_BLK_CTRL(i)	(0x3e1 + ((i) * 2))
+#define PHY_SINGLE_LED_ON_DUR(i)	(0x3e9 + ((i) * 2))
+#define PHY_SINGLE_LED_BLK_DUR(i)	(0x3ea + ((i) * 2))
+
+#define PHY_PMA_CTRL	(0x340)
+
+#define PHY_DEV1F			0x1f
+
+#define PHY_LED_ON_CTRL(i)		(0x24 + ((i) * 2))
+#define LED_ON_EN				(1 << 15)
+#define LED_ON_POL				(1 << 14)
+#define LED_ON_EVT_MASK			(0x7f)
+
+
+#define PHY_DEV_07H						(0x7)
+/* dev 07h, reg 03Ch: EEE Advertisement Register */
+#define EEE_ADV_REG						(0x3C)
+#define EEE_LP_ADV_REG					(0x3D)
+#define EEE_ADV_1000BT					(1 << 2)
+#define EEE_ADV_100BT					(1 << 1)
+
+/* LED ON Event */
+#define LED_ON_EVT_FORCE		(1 << 6)
+#define LED_ON_EVT_LINK_HD		(1 << 5)
+#define LED_ON_EVT_LINK_FD		(1 << 4)
+#define LED_ON_EVT_LINK_DOWN	(1 << 3)
+#define LED_ON_EVT_LINK_10M		(1 << 2)
+#define LED_ON_EVT_LINK_100M	(1 << 1)
+#define LED_ON_EVT_LINK_1000M	(1 << 0)
+
+#define PHY_LED_BLK_CTRL(i)		(0x25 + ((i) * 2))
+#define LED_BLK_EVT_MASK		(0x3ff)
+/* LED Blinking Event */
+#define LED_BLK_EVT_FORCE			(1 << 9)
+#define LED_BLK_EVT_10M_RX_ACT		(1 << 5)
+#define LED_BLK_EVT_10M_TX_ACT		(1 << 4)
+#define LED_BLK_EVT_100M_RX_ACT		(1 << 3)
+#define LED_BLK_EVT_100M_TX_ACT		(1 << 2)
+#define LED_BLK_EVT_1000M_RX_ACT	(1 << 1)
+#define LED_BLK_EVT_1000M_TX_ACT	(1 << 0)
+
+#define PHY_LED_BCR				(0x21)
+#define LED_BCR_EXT_CTRL		(1 << 15)
+#define LED_BCR_CLK_EN			(1 << 3)
+#define LED_BCR_TIME_TEST		(1 << 2)
+#define LED_BCR_MODE_MASK		(3)
+#define LED_BCR_MODE_DISABLE	(0)
+
+#define PHY_LED_ON_DUR			(0x22)
+#define LED_ON_DUR_MASK			(0xffff)
+
+#define PHY_LED_BLK_DUR			(0x23)
+#define LED_BLK_DUR_MASK		(0xffff)
+
+#define PHY_LED_BLINK_DUR_CTRL	(0x720)
+
+enum phy_led_idx {
+	P0_LED0,
+	P0_LED1,
+	P0_LED2,
+	P0_LED3,
+	P1_LED0,
+	P1_LED1,
+	P1_LED2,
+	P1_LED3,
+	P2_LED0,
+	P2_LED1,
+	P2_LED2,
+	P2_LED3,
+	P3_LED0,
+	P3_LED1,
+	P3_LED2,
+	P3_LED3,
+	P4_LED0,
+	P4_LED1,
+	P4_LED2,
+	P4_LED3,
+	PHY_LED_MAX
+};
+
+/* TBD */
+enum an8855_led_blk_dur {
+	AIR_LED_BLK_DUR_32M,
+	AIR_LED_BLK_DUR_64M,
+	AIR_LED_BLK_DUR_128M,
+	AIR_LED_BLK_DUR_256M,
+	AIR_LED_BLK_DUR_512M,
+	AIR_LED_BLK_DUR_1024M,
+	AIR_LED_BLK_DUR_LAST
+};
+
+enum an8855_led_polarity {
+	LED_LOW,
+	LED_HIGH,
+};
+enum an8855_led_mode {
+	AN8855_LED_MODE_DISABLE,
+	AN8855_LED_MODE_USER_DEFINE,
+	AN8855_LED_MODE_LAST
+};
+
+struct an8855_led_cfg {
+	u16 en;
+	u8  phy_led_idx;
+	u16 pol;
+	u16 on_cfg;
+	u16 blk_cfg;
+	u8 led_freq;
+};
+
 struct an8855_fdb {
 	u16 vid;
 	u8 port_mask;
@@ -775,9 +913,13 @@ struct an8855_priv {
 
 	u8 mirror_rx;
 	u8 mirror_tx;
+	u8 eee_enable;
 	u8 port_isolated_map;
 
 	bool phy_require_calib;
+
+	unsigned int phy_base_new;
+	u32 intr_pin;
 };
 
 #endif /* __AN8855_H */

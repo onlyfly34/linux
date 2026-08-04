@@ -34,6 +34,8 @@ static int an8855_phy_read(struct mii_bus *bus, int phy, int regnum)
 
 	mutex_lock_nested(&real_bus->mdio_lock, MDIO_MUTEX_NESTED);
 
+	phy += priv->switch_addr - 0x1;
+
 	ret = an855_phy_restore_page(priv, phy);
 	if (ret)
 		goto exit;
@@ -52,6 +54,8 @@ static int an8855_phy_write(struct mii_bus *bus, int phy, int regnum, u16 val)
 	int ret;
 
 	mutex_lock_nested(&real_bus->mdio_lock, MDIO_MUTEX_NESTED);
+
+	phy += priv->switch_addr - 0x1;
 
 	ret = an855_phy_restore_page(priv, phy);
 	if (ret)
