@@ -6,7 +6,8 @@ ifdef CONFIG_NET_DSA_LOOP
 obj-$(CONFIG_FIXED_PHY)		+= dsa_loop_bdinfo.o
 endif
 obj-$(CONFIG_NET_DSA_KS8995) 	+= ks8995.o
-obj-$(CONFIG_NET_DSA_AN8855)	+= an8855.o
+obj-$(CONFIG_NET_DSA_AN8855)    += an8855-dsa.o
+an8855-dsa-objs                 := an8855.o an8855_nl.o
 obj-$(CONFIG_NET_DSA_LANTIQ_GSWIP) += lantiq_gswip.o
 obj-$(CONFIG_NET_DSA_MT7530)    += mt7530-dsa.o
 mt7530-dsa-objs                 := mt7530.o mt7530_nl.o
