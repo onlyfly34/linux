@@ -922,4 +922,13 @@ struct an8855_priv {
 	u32 intr_pin;
 };
 
+u32 an8855_read(struct an8855_priv *priv, u32 reg);
+void an8855_write(struct an8855_priv *priv, u32 reg, u32 val);
+int an8855_phy_cl22_read(struct an8855_priv *priv, int port, int regnum);
+int an8855_phy_cl22_write(struct an8855_priv *priv, int port, int regnum,
+	u16 val);
+int an8855_phy_cl45_read(struct an8855_priv *priv, int port, int devad, int regnum);
+int an8855_phy_cl45_write(struct an8855_priv *priv, int port, int devad, int regnum,
+	u16 val);
+
 #endif /* __AN8855_H */
