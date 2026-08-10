@@ -18,6 +18,7 @@
 #include <asm/debug-monitors.h>
 #include <asm/insn.h>
 #include <asm/patching.h>
+#include <asm/ptrace.h>
 #include <asm/traps.h>
 
 struct dbg_reg_def_t dbg_reg_def[DBG_MAX_REG_NUM] = {
@@ -177,6 +178,11 @@ int kgdb_arch_handle_exception(int exception_vector, int signo,
 			       struct pt_regs *linux_regs)
 {
 	int err;
+	/*
+	 * Saved original PSTATE IRQ mask bit before single step.
+	 * Bit 0 = valid flag, Bit 1 = original PSR_I_BIT value.
+	 */
+	static unsigned int ss_saved_irq;
 
 	switch (remcom_in_buffer[0]) {
 	case 'D':
@@ -204,6 +210,14 @@ int kgdb_arch_handle_exception(int exception_vector, int signo,
 		if (kernel_active_single_step())
 			kernel_disable_single_step();
 
+		/* Restore the IRQ mask state saved for a single step. */
+		if (ss_saved_irq & 1) {
+			linux_regs->pstate &= ~PSR_I_BIT;
+			if (ss_saved_irq & 2)
+				linux_regs->pstate |= PSR_I_BIT;
+			ss_saved_irq = 0;
+		}
+
 		err = 0;
 		break;
 	case 's':
@@ -226,6 +240,14 @@ int kgdb_arch_handle_exception(int exception_vector, int signo,
 			kernel_enable_single_step(linux_regs);
 		else
 			kernel_rewind_single_step(linux_regs);
+
+		/*
+		 * Keep IRQs masked from the stepped instruction through the
+		 * single-step exception, so an IRQ cannot interrupt this window.
+		 */
+		ss_saved_irq = 1 |
+			((linux_regs->pstate & PSR_I_BIT) ? 2 : 0);
+		linux_regs->pstate |= PSR_I_BIT;
 		err = 0;
 		break;
 	default:
