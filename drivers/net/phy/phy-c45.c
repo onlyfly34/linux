@@ -746,6 +746,11 @@ int genphy_c45_write_eee_adv(struct phy_device *phydev, unsigned long *adv)
 	if (linkmode_intersects(phydev->supported_eee, PHY_EEE_CAP2_FEATURES)) {
 		val = linkmode_to_mii_eee_cap2_t(adv);
 
+		/* In eee_broken_modes_adv2 are stored MDIO_AN_EEE_ADV2 specific raw
+		 * register values.
+		 */
+		val &= ~phydev->eee_broken_modes_adv2;
+
 		/* IEEE 802.3-2022 45.2.7.16 EEE advertisement 2
 		 * (Register 7.62)
 		 */
