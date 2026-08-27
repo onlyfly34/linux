@@ -617,6 +617,8 @@ struct macsec_ops;
  * @lp_advertising: Current link partner advertised linkmodes
  * @host_interfaces: PHY interface modes supported by host
  * @eee_broken_modes: Energy efficient ethernet modes which should be prohibited
+ * @eee_broken_modes_adv2: Energy efficient ethernet modes from advertisment 2
+ *                         register which should be prohibited
  * @autoneg: Flag autoneg being used
  * @rate_matching: Current rate matching mode
  * @link: Current link state
@@ -738,6 +740,8 @@ struct phy_device {
 
 	/* Energy efficient ethernet modes which should be prohibited */
 	u32 eee_broken_modes;
+	u32 eee_broken_modes_adv2;
+
 	bool enable_tx_lpi;
 	struct eee_config eee_cfg;
 

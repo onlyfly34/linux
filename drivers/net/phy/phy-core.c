@@ -410,6 +410,14 @@ void of_set_phy_eee_broken(struct phy_device *phydev)
 		broken |= MDIO_EEE_10GKR;
 
 	phydev->eee_broken_modes = broken;
+
+	broken = 0;
+	if (of_property_read_bool(node, "eee-broken-2_5gt"))
+		broken |= MDIO_EEE_2_5GT;
+	if (of_property_read_bool(node, "eee-broken-5gt"))
+		broken |= MDIO_EEE_5GT;
+
+	phydev->eee_broken_modes_adv2 = broken;
 }
 
 /**
