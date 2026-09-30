@@ -59,7 +59,7 @@ obj-$(CONFIG_AMD_PHY)		+= amd.o
 obj-$(CONFIG_AMCC_QT2025_PHY)	+= qt2025.o
 obj-$(CONFIG_AQUANTIA_PHY)	+= aquantia/
 obj-$(CONFIG_AS21XXX_PHY)	+= aeon_as21xxx.o
-aeon_as21xxx-objs	:= as21xxx.o as21xx_bbu_api/as21xx_debugfs.o as21xx_bbu_api/as21xx_api.o
+aeon_as21xxx-objs	:= as2xxxx.o as2xxxx_phy_api/as2xxxx_debugfs.o as2xxxx_phy_api/as2xxxx_api.o
 ifdef CONFIG_AX88796B_RUST_PHY
   obj-$(CONFIG_AX88796B_PHY)	+= ax88796b_rust.o
 else

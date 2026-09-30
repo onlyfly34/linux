@@ -1,23 +1,13 @@
-/******************************************************************************
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+ * Driver for Aeonsemi PHY
  *
- * AEONSEMI CONFIDENTIAL
- * _____________________
+ * Author: aeonsemi
  *
- * Aeonsemi Inc., 2023
- * All Rights Reserved.
- *
- * NOTICE:  All information contained herein is, and remains the property of
- * Aeonsemi Inc. and its subsidiaries, if any. The intellectual and technical
- * concepts contained herein are proprietary to Aeonsemi Inc. and its
- * subsidiaries and may be covered by U.S. and Foreign Patents, patents in
- * process, and are protected by trade secret or copyright law. Dissemination
- * of this information or reproduction of this material is strictly forbidden
- * unless prior written permission is obtained from Aeonsemi Inc.
- *
- *
- *****************************************************************************/
-#ifndef _AS21XX_API_H
-#define _AS21XX_API_H
+ * Copyright (C) 2024 Aeonsemi, Inc.
+ */
+#ifndef _AS2XXXX_API_H
+#define _AS2XXXX_API_H
 
 #include <linux/mii.h>
 #include <linux/phy.h>
@@ -48,21 +38,20 @@ enum ipc_data_type_t {
 #define MDI_CFG_SPD_T5G 0x20
 #define MDI_CFG_SPD_T10G 0x40
 
-#define AS21XX_PHY_NUM 2
-
 #if (KERNEL_VERSION(4, 5, 0) > LINUX_VERSION_CODE)
-#define phydev_mdio_bus(_dev) (_dev->bus)
-#define phydev_addr(_dev) (_dev->addr)
-#define phydev_dev(_dev) (&_dev->dev)
+#define phydev_mdio_bus(_dev) ((_dev)->bus)
+#define phydev_addr(_dev) ((_dev)->addr)
+#define phydev_dev(_dev) (&(_dev)->dev)
 #else
-#define phydev_mdio_bus(_dev) (_dev->mdio.bus)
-#define phydev_addr(_dev) (_dev->mdio.addr)
-#define phydev_dev(_dev) (&_dev->mdio.dev)
+#define phydev_mdio_bus(_dev) ((_dev)->mdio.bus)
+#define phydev_addr(_dev) ((_dev)->mdio.addr)
+#define phydev_dev(_dev) (&(_dev)->mdio.dev)
 #endif
 
 /**
  * @brief Flash Image Burning
  */
+#define DGB_SYS 0x20
 #define CFG_FSM_NGPHY 0x81
 #define CFG_FSM_GPHY 0x8c
 #define CFG_FSM_CU_AN 0x8d
@@ -128,6 +117,34 @@ enum ipc_data_type_t {
 #define IPC_DUMP_NGPHY_NUM 5
 #define IPC_DBG_DUMP_NUM 9
 #define IPC_DP_DUMP_NUM 34
+
+#define MAX_WAIT_IPC_TIMER 4294967294
+
+/* PHY chip hardware ID register value */
+#define PHY_ID_AS21XXX_AN8831			0x75009410
+#define PHY_ID_AS22XXX_AN8833			0x750094a1
+
+/**
+ * phy_is_as21xxx - Check whether current PHY is AS21xxx
+ * @phydev: pointer to phy_device struct
+ *
+ * Return true if PHY ID matches AS21xxx AN8831, otherwise false
+ */
+static inline bool phy_is_as21xxx(struct phy_device *phydev)
+{
+	return phydev->phy_id == PHY_ID_AS21XXX_AN8831;
+}
+
+/**
+ * phy_is_as22xxx - Check whether current PHY is AS22xxx
+ * @phydev: pointer to phy_device struct
+ *
+ * Return true if PHY ID matches AS22xxx AN8833, otherwise false
+ */
+static inline bool phy_is_as22xxx(struct phy_device *phydev)
+{
+	return phydev->phy_id == PHY_ID_AS22XXX_AN8833;
+}
 /******************************************************************************
  * IPC Command Macros
  *****************************************************************************/
@@ -202,6 +219,7 @@ enum ipc_second_level_irq_cmd {
 
 enum dbg_second_level_dbgcmd_cmd {
 	IPC_DBGCMD_NGPHY = 0x80,
+	DBG_CFG_COM = 0x88,
 	IPC_DBGCMD_DPC = 0x8b,
 	IPC_DBGCMD_SDS = 0x96,
 	IPC_DBGCMD_CU_AN = 0xA0,
@@ -219,6 +237,7 @@ enum ipc_second_level_cpu_cmd {
 	IPC_CMD_SYS_IMAGE_OFST = 4,
 	IPC_CMD_SYS_CPU_IMAGE_CHECK = 5,
 	IPC_CMD_SYS_CPU_PHY_ENABLE = 6,
+	IPC_CMD_GET_SYS_CPU_PHY_ENABLE = 10,
 };
 
 enum ipc_third_level_dirct_cmd {
@@ -244,14 +263,26 @@ enum ipc_third_level_dirct_cmd {
 enum dbg_third_level_synce_cmd {
 	IPC_SYNCE_ENABLE = 0,
 	IPC_SYNCE_MODE = 1,
-	IPC_SYNCE_USER_BW = 2,
-	IPC_SYNCE_SLAVE_CLK_OUTPUT_CTRL = 3,
+	CFG_SYNCE_CLK_JITTER_CLEAN = 6,
+	CFG_SYNCE_CLK_WO_JITTER_CLEAN = 7,
+	CFG_SYNCE_LOCK_IGNORE = 8,
+	IPC_SYNCE_ENABLE_GET = 9,
+	IPC_SYNCE_MODE_GET = 10,
 };
 
-#ifdef AEON_SEI2
-enum dbg_third_level_dpc_cmd {
+enum dbg_third_level_cfg_com_cmd {
+	DBG_GET_DP_SNR = 21,
+};
+
+/* ====================== DPC CMD ====================== */
+/* Common for AS21XXX & AS22XXX */
+enum dbg_third_level_dpc_cmd_common {
 	CFG_DPC_SET_CFG = 0,
 	CFG_DPC_GET_CFG = 1,
+};
+
+/* AS22XXX specific */
+enum dbg_third_level_dpc_cmd_as22xxx {
 	CFG_DPC_SDS_SET_CFG = 2,
 	CFG_DPC_SDS_GET_CFG = 3,
 	CFG_DPC_BUFFER_SET_CFG = 4,
@@ -272,12 +303,27 @@ enum dbg_third_level_dpc_cmd {
 	CFG_DP_PKT_DUMP = 19,
 	CFG_DP_PKT_CLR = 20,
 	CFG_PKT_FIFO_FULL_TH = 21,
-	CFG_PKT_FIFO_FULL_TH_GET = 22,
+	CFG_PKT_FIFO_FULL_TH_GET = 23,
+	DBG_CL37_AN_STAT = 24,
 };
 
-enum dbg_third_level_sds_cmd {
-	CFG_PHY_SET_SDS_EQ = 0,
+/* AS21XXX specific */
+enum dbg_third_level_dpc_cmd_as21xxx {
+	IPC_CMD_RA_SET_CFG = 2,
+	IPC_CMD_RA_GET_CFG  = 7,
+	CFG_DPC_CNT_DUMP = 13,
+	CFG_DPC_CNT_CLR = 14,
+};
+
+/* ====================== SDS CMD ====================== */
+/* Common for AS21XXX & AS22XXX */
+enum dbg_third_level_sds_cmd_common {
 	CFG_SDS_EYE_SCAN = 1,
+};
+
+/* AS22XXX specific */
+enum dbg_third_level_sds_cmd_as22xxx {
+	CFG_PHY_SET_SDS_EQ = 0,
 	CFG_SDS_EYE_SCAN_CFG_GET = 2,
 	CFG_PHY_GET_SDS_EQ = 3,
 	DBG_TEST_SDS_VGA = 4,
@@ -292,54 +338,62 @@ enum dbg_third_level_sds_cmd {
 	DBG_HWEQ_ITMAX = 13,
 	DBG_HWEQ_FSM_OVRD = 14,
 	DBG_HWEQ_SUBFSM_BRKP = 15,
+	DBG_SDS_LINK_STAT = 17,
+	CFG_SDS_RST_AS22XXX = 26,
+	DBG_SDS_LINK_DOWN_CNT = 27,
+	DBG_SDS_CLR_LINK_DOWN_CNT = 28,
+	CFG_SDS_RX_LOSVTH = 29,
+	CFG_SDS_PMA_POL_INVERT = 30,
 };
 
-enum dbg_third_level_ngphy_cmd {
-	CFG_NORMAL_RETRAIN_ABI = 13,
-	CFG_TM5_GAIN_IDX = 14,
-};
-#else
-enum dbg_third_level_ngphy_cmd {
-	CFG_NGPHY_CNT_DUMP = 4,
-	CFG_NGPHY_CNT_CLR = 5,
-	CFG_NORMAL_RETRAIN_ABI = 13,
-	CFG_TM5_GAIN_IDX = 14,
-};
-
-enum dbg_third_level_dpc_cmd {
-	CFG_DPC_SET_CFG = 0,
-	CFG_DPC_SDS_SET_CFG = 0,
-	CFG_DPC_GET_CFG = 1,
-	IPC_CMD_RA_SET_CFG = 2,
-	IPC_CMD_RA_GET_CFG  = 7,
-	CFG_DPC_CNT_DUMP = 13,
-	CFG_DPC_CNT_CLR = 14,
-};
-
-enum dbg_third_level_sds_cmd {
-	CFG_SDS_EYE_SCAN = 1,
-	CFG_SDS_RST = 13,
+/* AS21XXX specific */
+enum dbg_third_level_sds_cmd_as21xxx {
+	CFG_SDS_RST_AS21XXX = 13,
 	CFG_SDS_TXFIR_SET = 27,
 };
 
+/* ====================== NGPHY CMD ====================== */
+/* Common for AS21XXX & AS22XXX */
+enum dbg_third_level_ngphy_cmd_common {
+	CFG_NORMAL_RETRAIN_ABI = 13,
+	CFG_TM5_GAIN_IDX = 14,
+};
+
+/* AS22XXX specific */
+enum dbg_third_level_ngphy_cmd_as22xxx {
+	CFG_NGPHY_CFR_CNT = 5,
+	CFG_NGPHY_CFR_CNT_CLR = 6,
+	DBG_GET_LDPC_ERR = 16,
+};
+
+/* AS21XXX specific */
+enum dbg_third_level_ngphy_cmd_as21xxx {
+	CFG_NGPHY_CNT_DUMP = 4,
+	CFG_NGPHY_CNT_CLR = 5,
+};
+
+/* ====================== SYS CMD (AS22XXX only) ====================== */
+enum dbg_third_level_sys_cmd {
+	DBG_SYS_PWR_MODE = 6,
+};
+
+/* ====================== AUTOLINK CMD (AS21XXX only) ====================== */
 enum dbg_third_level_autolink_cmd {
 	CFG_AUTO_LINK_ENA = 0,
 	CFG_AUTO_LINK_CFG = 1,
 };
-#endif
 
 enum dbg_third_level_diag_cmd {
 	IPC_CMD_CABLE_DIAG_CHAN_LEN = 0,
 	IPC_CMD_CABLE_DIAG_PPM_OFST = 1,
 	IPC_CMD_CABLE_DIAG_SNR_MARG = 2,
 	IPC_CMD_CABLE_DIAG_CHAN_SKW = 3,
-#ifndef AEON_SEI2
-	IPC_CMD_CABLE_DIAG_SET = 11,
-	IPC_CMD_CABLE_DIAG_GET = 12,
-#else
-	IPC_CMD_CABLE_DIAG_SET = 10,
-	IPC_CMD_CABLE_DIAG_GET = 11,
-#endif
+	/* as21xxx specific*/
+	IPC_CMD_CABLE_DIAG_SET_AS21XXX = 11,
+	IPC_CMD_CABLE_DIAG_GET_AS21XXX = 12,
+	/* as22xxx specific*/
+	IPC_CMD_CABLE_DIAG_SET_AS22XXX = 10,
+	IPC_CMD_CABLE_DIAG_GET_AS22XXX = 11,
 };
 
 enum dbg_third_level_an_cmd {
@@ -347,6 +401,8 @@ enum dbg_third_level_an_cmd {
 	IPC_CMD_CU_AN_PARA_DET = 8,
 	IPC_CMD_CU_AN_CNT_GET = 10,
 	IPC_CMD_CU_AN_CNT_CLR = 11,
+	DBG_ETH_STATUS = 12,
+	IPC_CMD_CU_AN_GENG_SINGLE_SPD = 17,
 };
 
 enum ipc_fourth_level_an_cmd {
@@ -377,6 +433,37 @@ enum ipc_fourth_level_cnt_cmd {
 	IPC_CMD_MAC_CRC = 1,
 };
 
+enum clk_50M_input_type {
+	EXT_RFB = 0,
+	INT_RFB = 1,
+	CMOS = 2,
+};
+
+enum power_mode_type {
+	POWER_DEFAULT_MODE = 0,
+	POWER_SAVING_MODE = 1,
+};
+
+enum sds_mode {
+	NORMAL = 0,
+	RA = 1,
+};
+
+enum dp_mode {
+	DEFAULT_PHY_MODE = 0,
+	RMT_LPBK = 3,
+};
+
+#define MAX_BUF     64
+#define MAX_CMD_LEN 32
+#define MAX_ARGS    10
+
+struct parsed_cmd {
+	char cmd[MAX_CMD_LEN];
+	long args[MAX_ARGS];
+	int argc;
+};
+
 /******************************************************************************
  * Function Definition Macros
  *****************************************************************************/
@@ -385,7 +472,7 @@ extern int aeon_cl45_read(struct phy_device *phydev, int dev_addr,
 extern void aeon_cl45_write(struct phy_device *phydev, int dev_addr,
 			    unsigned int phy_reg, unsigned short phy_data);
 
-#ifndef AEON_SEI2
+/**************************** as21xxx specific api start******************************/
 /**
  * @brief Send command to enable/disable packet checker.
  * @param enable Enable/disable packet checker.
@@ -395,7 +482,7 @@ void aeon_pkt_chk_cfg(unsigned short enable, struct phy_device *phydev);
 /**
  * @brief Set auto-eee configuration.
  * @param enable 1 : enable auto-eee, 0 : disable auto-eee.
- * @param idle_th idle threshhold
+ * @param idle_th idle threshold
  */
 void aeon_auto_eee_cfg(unsigned short enable, unsigned int idle_th,
 		       struct phy_device *phydev);
@@ -477,20 +564,9 @@ void aeon_ra_mode_get(unsigned char *cfg, struct phy_device *phydev);
  * @param phydev phy device
  */
 void aeon_ipc_enable_sds_loopback(struct phy_device *phydev);
+/**************************** as21xxx specific api end******************************/
 
-/**
- * @brief set sds restart.
- * @param phydev phy device
- * @param sds_id sds id
- */
-void aeon_sds_restart(unsigned char sds_id, struct phy_device *phydev);
-#else
-/**
- * @brief get Sds pcs cfg
- */
-void aeon_sds_pcs_get_cfg(unsigned char *pcs_sel, unsigned char *sds_spd,
-			  struct phy_device *phydev);
-
+/**************************** as22xxx specific api start******************************/
 /**
  * @brief set dpc fc cfg
  */
@@ -540,8 +616,8 @@ void aeon_dpc_eq_cfg_get(unsigned char *eq_cfg, struct phy_device *phydev);
 /**
  * @brief set fifo full tx value
  */
-void aeon_pkt_fifo_full_th(unsigned short enable, unsigned short rx_th, unsigned short tx_th,
-			   struct phy_device *phydev);
+void aeon_pkt_fifo_full_th(unsigned short enable, unsigned short rx_th,
+			   unsigned short tx_th, struct phy_device *phydev);
 
 /**
  * @brief get fifo full tx value
@@ -553,7 +629,57 @@ void aeon_pkt_fifo_full_th_get(unsigned short *rx_th, unsigned short *tx_th,
  * @brief set testmode5 gain idx
  */
 void aeon_ipc_testmode5_gain_idx(unsigned char gain_idx, struct phy_device *phydev);
-#endif
+/**************************** as22xxx specific api end******************************/
+
+/**
+ * @brief set synce enable
+ */
+void aeon_synce_enable_cfg(unsigned char enable, unsigned char run, struct phy_device *phydev);
+
+/**
+ * @brief set synce mode
+ */
+void aeon_synce_mode_cfg(unsigned char mode, struct phy_device *phydev);
+
+/**
+ * @brief command part for synce enable
+ */
+int aeon_synce_enable_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief command part for synce mode
+ */
+int aeon_synce_mode_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief get synce enable
+ */
+void aeon_synce_enable_get(unsigned char *enable, struct phy_device *phydev);
+
+/**
+ * @brief get synce mode
+ */
+void aeon_synce_mode_get(unsigned char *mode, struct phy_device *phydev);
+
+/**
+ * @brief output synce jitter clean clk
+ */
+void aeon_synce_output_jtcl_clk(unsigned char enable, struct phy_device *phydev);
+
+/**
+ * @brief output synce without jitter clean clk
+ */
+void aeon_synce_output_wo_jtcl_clk(unsigned char enable, struct phy_device *phydev);
+
+/**
+ * @brief synce_lock ignore
+ */
+void aeon_synce_lock_ignore(unsigned char enable, struct phy_device *phydev);
+
+/**
+ * @brief command part for synce output clk
+ */
+int aeon_synce_output_clk_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
 
 /**
  * @brief Configure PCS mode and speed of serdes.
@@ -570,24 +696,24 @@ void aeon_sds_pcs_set_cfg(unsigned char pcs_sel, unsigned char sds_spd,
 void aeon_ipc_sync_parity(struct phy_device *phydev);
 
 /**
- * @brief get as21xxx log size.
+ * @brief get as2xxxx log size.
  * @param msg_size log size.
  * @param phydev phy device.
  */
 void aeon_ipc_log_size(unsigned short *msg_size, struct phy_device *phydev);
 
 /**
- * @brief get as21xxx log data.
+ * @brief get as2xxxx log data.
  * @param size log size.
  * @param pos log size.
  * @param buf storage log data
  * @param phydev phy device
  */
-unsigned int aeon_ipc_read_log(unsigned short size, unsigned short pos, char *buf,
-			       struct phy_device *phydev);
+int aeon_ipc_read_log(unsigned short size, unsigned short pos,
+		      char *buf, struct phy_device *phydev);
 
 /**
- * @brief clean as21xxx log data.
+ * @brief clean as2xxxx log data.
  * @param phydev phy device
  */
 void aeon_ipc_log_clean(struct phy_device *phydev);
@@ -637,7 +763,7 @@ void aeon_cu_an_enable_aeon_oui(unsigned short nstd_pbo,
 /**
  * @brief Set ipc command to temperature monitor.
  * @param sub_cmd 1 : start, 2 : stop, 3 : set configuration,
- *  4 : get temperature, 5 : set threshhold
+ *  4 : get temperature, 5 : set threshold
  * @param params For sub_cmd = 3, 1 indicates continuous sampling, 0 indicates a single sample.
  * For sub_cmd = 5, params indicates the temperature threshold to be set.
  * @param temperature To save current temperature got from ipc command.
@@ -709,7 +835,7 @@ void aeon_ipc_phy_enable_mode(unsigned short enable, struct phy_device *phydev);
  * @brief Write data from memory to flash.
  * @param flash_addr Flash address to write to.
  * @param mem_addr Memory address of data to write.
- * @param size Size of data.
+ * @param size Data Size.
  */
 void aeon_ipc_write_flash(unsigned int flash_addr, unsigned int mem_addr,
 			  unsigned short size, struct phy_device *phydev);
@@ -717,8 +843,8 @@ void aeon_ipc_write_flash(unsigned int flash_addr, unsigned int mem_addr,
 /**
  * @brief Erase flash.
  * @param flash_addr Flash address to erase.
- * @param size Size of data.
- * @param mode Mode of erasing. 1 : sector erase, 2 : block erase.
+ * @param size Data Size.
+ * @param mode Erasing mode. 1 : sector erase, 2 : block erase.
  */
 void aeon_ipc_erase_flash(unsigned int flash_addr, unsigned int size,
 			  unsigned short mode, struct phy_device *phydev);
@@ -770,8 +896,8 @@ void aeon_ipc_ng_test_mode(unsigned short test_mode, unsigned short tone,
 /**
  * @brief Enable NG test mode for specific speed mode.
  */
-void aeon_ng_test_mode(unsigned short top_spd, unsigned short test_mode, unsigned short tone,
-		       struct phy_device *phydev);
+void aeon_ng_test_mode(unsigned short top_spd, unsigned short test_mode,
+		       unsigned short tone, struct phy_device *phydev);
 
 /**
  * @brief Enable 1G test mode.
@@ -788,7 +914,7 @@ void aeon_100m_test_mode(struct phy_device *phydev);
  * @param en Enable/disable WOL.
  */
 void aeon_ipc_set_wol(unsigned short en, unsigned short *val,
-	struct phy_device *phydev);
+		      struct phy_device *phydev);
 
 /**
  * @brief Set SMI Command.
@@ -868,8 +994,8 @@ void aeon_cu_an_enable(unsigned char enable, struct phy_device *phydev);
 /**
  * @brief Serdes Eye Scan.
  */
-void aeon_ipc_eye_scan(unsigned char sds_id, unsigned char grp, unsigned short *rev_buf,
-		       struct phy_device *phydev);
+void aeon_ipc_eye_scan(unsigned char sds_id, unsigned char grp,
+		       unsigned short *rev_buf, struct phy_device *phydev);
 
 /**
  * @brief Force MDI mode.
@@ -880,27 +1006,6 @@ void aeon_set_man_mdi(struct phy_device *phydev);
  * @brief Force MDIX mode.
  */
 void aeon_set_man_mdix(struct phy_device *phydev);
-
-/**
- * @brief Set synce enable.
- */
-void aeon_synce_enable_cfg(unsigned char enable, struct phy_device *phydev);
-
-/**
- * @brief Set synce master/slave.
- */
-void aeon_synce_mode_cfg(unsigned char ms, struct phy_device *phydev);
-
-/**
- * @brief Set synce user bw
- */
-void aeon_synce_user_bw(unsigned char bw, struct phy_device *phydev);
-
-/**
- * @brief Set synce slave output pin
- */
-void aeon_synce_slave_output_ctrl_cfg(unsigned char oc, struct phy_device *phydev);
-/** @} */
 
 /**
  * @brief Get phy link status.
@@ -920,4 +1025,121 @@ void aeon_ipc_cnt_dump(unsigned int *revc_buf, struct phy_device *phydev);
  * @brief Clear PHY Count.
  */
 void aeon_ipc_cnt_clr(struct phy_device *phydev);
+
+/**
+ * @brief set sds restart.
+ * @param phydev phy device
+ * @param sds_id sds id
+ */
+void aeon_sds_restart(unsigned char sds_id, struct phy_device *phydev);
+
+/**
+ * @brief Get LDPC error count.
+ */
+void aeon_get_ldpc_err(unsigned short *ldpc_err, struct phy_device *phydev);
+
+/**
+ * @brief Get Re-AN count.
+ */
+void aeon_get_re_an_cnt(unsigned int *re_an_cnt, struct phy_device *phydev);
+
+/**
+ * @brief Clear Re-AN count.
+ */
+void aeon_clr_re_an_cnt(struct phy_device *phydev);
+
+/**
+ * @brief Get Cisco Fast Retrain count.
+ */
+void aeon_get_cfr_cnt(unsigned short *cfr_cnt, struct phy_device *phydev);
+
+/**
+ * @brief Clear Cisco Fast Retrain count.
+ */
+void aeon_clr_cfr_cnt(struct phy_device *phydev);
+
+/**
+ * @brief Get CL37 AN status.
+ */
+void aeon_get_cl37_an_stat(unsigned short *cl37_an, struct phy_device *phydev);
+
+/**
+ * @brief Get Serdes link status.
+ */
+void aeon_get_sds_link_status(unsigned char *sds_link, struct phy_device *phydev);
+
+/**
+ * @brief Count Serdes link down.
+ */
+void aeon_get_sds_link_down_cnt(unsigned int *sds_link_down, struct phy_device *phydev);
+
+/**
+ * @brief Clear Serdes link down count.
+ */
+void aeon_clr_sds_link_down_cnt(struct phy_device *phydev);
+
+/**
+ * @brief Get NG SNR.
+ */
+void aeon_get_dp_snr(unsigned int *snr, struct phy_device *phydev);
+
+/**
+ * @brief Get ETH link status, like speed and M/S.
+ */
+void aeon_get_eth_status(unsigned char *eth_stat, struct phy_device *phydev);
+
+/**
+ * @brief Set default power mode / power saving mode.
+ */
+void aeon_set_pwr_mode(unsigned char pwr_mode, struct phy_device *phydev);
+
+/**
+ * @brief Set sds_rx_losvth for sds-eee.
+ */
+void aeon_sds_rx_losvth(unsigned char sds_rx_losvth, struct phy_device *phydev);
+
+/**
+ * @brief Common part for sds_rx_losvth_write_proc.
+ */
+int as22xxx_sds_rx_losvth_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief Set sds pma polarity reversal.
+ */
+void aeon_sds_pol_invert(unsigned char tx, unsigned char rx, struct phy_device *phydev);
+
+/**
+ * @brief Common part for sds_pol_rvt_write_proc.
+ */
+int aeon_sds_pol_invert_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief set tx dac fs st.
+ */
+int aeon_100bt_tm_adj(int adj_add, struct phy_device *phydev);
+
+/**
+ * @brief Get the phy status.
+ */
+void aeon_get_phy_enable_mode(unsigned short *enable, struct phy_device *phydev);
+
+/**
+ * @brief Set eth remote loopback mode.
+ */
+void aeon_set_rmt_lpbk_cfg(unsigned char mode, struct phy_device *phydev);
+
+/**
+ * @brief Common part for rmt_lpbk_write_proc.
+ */
+int aeon_set_rmt_lpbk_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief Set single speed enabled for 1G/2.5G/5G/10G.
+ */
+void aeon_set_geng_single_spd_lpbk(unsigned char en, struct phy_device *phydev);
+
+/**
+ * @brief Common part for set_single_spd_write_proc.
+ */
+int aeon_set_geng_single_spd_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
 #endif
