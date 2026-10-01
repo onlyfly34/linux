@@ -4227,6 +4227,15 @@ static void phylink_decode_sgmii_word(struct phylink_link_state *state,
 void phylink_decode_usxgmii_word(struct phylink_link_state *state,
 				 uint16_t lpa)
 {
+	/*
+	 * Some PHYs do not update the USXGMII AN codeword until the line side
+	 * link is up. Add handling to avoid decoding stale codeword in such case.
+	 */
+	if (!(lpa & MDIO_USXGMII_LINK)) {
+		state->link = false;
+		return;
+	}
+
 	switch (lpa & MDIO_USXGMII_SPD_MASK) {
 	case MDIO_USXGMII_10:
 		state->speed = SPEED_10;
