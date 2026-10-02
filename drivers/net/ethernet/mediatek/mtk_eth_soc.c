@@ -2378,7 +2378,7 @@ static bool mtk_skb_has_small_frag(struct sk_buff *skb)
 static bool mtk_skb_valid_gso(struct mtk_eth *eth, struct sk_buff *skb,
 			      unsigned int header_len)
 {
-	if (mtk_is_netsys_v1(eth) && mtk_skb_has_small_frag(skb))
+	if (mtk_skb_has_small_frag(skb))
 		return false;
 
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST))
@@ -2461,8 +2461,7 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
 
 send:
 	skb_list_walk_safe(skb, skb, next) {
-		if ((mtk_is_netsys_v1(eth) &&
-		     mtk_skb_has_small_frag(skb) && skb_linearize(skb)) ||
+		if ((mtk_skb_has_small_frag(skb) && skb_linearize(skb)) ||
 		    mtk_tx_map(skb, dev, tx_num, ring, gso, header_len) < 0) {
 				stats->tx_dropped++;
 				dev_kfree_skb_any(skb);
