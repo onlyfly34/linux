@@ -1109,8 +1109,7 @@
 
 		eth: ethernet@15100000 {
 			compatible = "mediatek,mt7988-eth";
-			reg = <0 0x15100000 0 0x80000>,
-			      <0 0x15400000 0 0x200000>;
+			reg = <0 0x15100000 0 0x80000>;
 			interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 197 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 198 IRQ_TYPE_LEVEL_HIGH>,
@@ -1162,6 +1161,7 @@
 						 <&topckgen CLK_TOP_NET1PLL_D8_D4>,
 						 <&apmixedsys CLK_APMIXED_SGMPLL>,
 						 <&apmixedsys CLK_APMIXED_SGMPLL>;
+			sram = <&eth_sram>;
 			mediatek,ethsys = <&ethsys>;
 			mediatek,infracfg = <&topmisc>;
 			mediatek,wed = <&wed0>, <&wed1>, <&wed2>;
@@ -1224,6 +1224,14 @@
 					};
 				};
 			};
+		};
+
+		eth_sram: sram@15400000 {
+			compatible = "mmio-sram";
+			reg = <0 0x15400000 0 0x200000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0 0x15400000 0 0x200000>;
 		};
 
 		wo_ccif0: syscon@151a5000 {
