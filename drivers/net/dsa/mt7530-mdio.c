@@ -14,6 +14,7 @@
 #include <net/dsa.h>
 
 #include "mt7530.h"
+#include "mt7530_nl.h"
 
 static int
 mt7530_regmap_write(void *context, unsigned int reg, unsigned int val)
@@ -216,7 +217,20 @@ mt7530_probe(struct mdio_device *mdiodev)
 	if (priv->id == ID_MT7531)
 		priv->create_sgmii = mt7531_create_sgmii;
 
-	return dsa_register_switch(priv->ds);
+	ret = dsa_register_switch(priv->ds);
+	if (ret) {
+		dev_err(&mdiodev->dev, "Failed to register DSA switch: %d\n", ret);
+		return ret;
+	}
+
+	ret = mt7530_nl_init(&priv);
+	if (ret) {
+		dev_err(&mdiodev->dev, "Failed to initialize netlink with DSA: %d\n", ret);
+		dsa_unregister_switch(priv->ds);
+		return ret;
+	}
+
+	return 0;
 }
 
 static void

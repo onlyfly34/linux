@@ -213,8 +213,7 @@ mt7530_mii_read(struct mt7530_priv *priv, u32 reg)
 	return val;
 }
 
-static int
-mt7530_write(struct mt7530_priv *priv, u32 reg, u32 val)
+int mt7530_write(struct mt7530_priv *priv, u32 reg, u32 val)
 {
 	int ret;
 
@@ -241,8 +240,7 @@ _mt7530_read(struct mt7530_dummy_poll *p)
 	return val;
 }
 
-static u32
-mt7530_read(struct mt7530_priv *priv, u32 reg)
+u32 mt7530_read(struct mt7530_priv *priv, u32 reg)
 {
 	struct mt7530_dummy_poll p;
 
@@ -581,8 +579,7 @@ static int mt7530_phy_write_c45(struct mt7530_priv *priv, int port, int devad,
 	return mdiobus_c45_write_nested(priv->bus, port, devad, regnum, val);
 }
 
-static int
-mt7531_ind_c45_phy_read(struct mt7530_priv *priv, int port, int devad,
+int mt7531_ind_c45_phy_read(struct mt7530_priv *priv, int port, int devad,
 			int regnum)
 {
 	u32 reg, val;
@@ -630,8 +627,7 @@ out:
 	return ret;
 }
 
-static int
-mt7531_ind_c45_phy_write(struct mt7530_priv *priv, int port, int devad,
+int mt7531_ind_c45_phy_write(struct mt7530_priv *priv, int port, int devad,
 			 int regnum, u16 data)
 {
 	u32 val, reg;
@@ -678,8 +674,7 @@ out:
 	return ret;
 }
 
-static int
-mt7531_ind_c22_phy_read(struct mt7530_priv *priv, int port, int regnum)
+int mt7531_ind_c22_phy_read(struct mt7530_priv *priv, int port, int regnum)
 {
 	int ret;
 	u32 val;
@@ -714,8 +709,7 @@ out:
 	return ret;
 }
 
-static int
-mt7531_ind_c22_phy_write(struct mt7530_priv *priv, int port, int regnum,
+int mt7531_ind_c22_phy_write(struct mt7530_priv *priv, int port, int regnum,
 			 u16 data)
 {
 	int ret;
