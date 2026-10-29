@@ -4817,9 +4817,6 @@ static int mtk_open(struct net_device *dev)
 		if (err)
 			return err;
 
-		for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-			mtk_ppe_start(eth->ppe[i]);
-
 		for (i = 0; i < MTK_MAX_DEVS; i++) {
 			if (!eth->netdev[i])
 				continue;
@@ -5000,9 +4997,6 @@ static int mtk_stop(struct net_device *dev)
 		mtk_ptp_clock_deinit(eth);
 
 	mtk_dma_free(eth);
-
-	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-		mtk_ppe_stop(eth->ppe[i]);
 
 	return 0;
 }
@@ -6135,12 +6129,18 @@ static void mtk_pending_work(struct work_struct *work)
 		__set_bit(i, &restart);
 	}
 
+	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
+		mtk_ppe_stop(eth->ppe[i]);
+
 	usleep_range(15000, 16000);
 
 	if (eth->dev->pins)
 		pinctrl_select_state(eth->dev->pins->p,
 				     eth->dev->pins->default_state);
 	mtk_hw_init(eth, true);
+
+	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
+		mtk_ppe_start(eth->ppe[i]);
 
 	/* restart DMA and enable IRQs */
 	for (i = 0; i < MTK_MAX_DEVS; i++) {
@@ -7573,6 +7573,9 @@ static int mtk_probe(struct platform_device *pdev)
 		err = mtk_ppe_internal_debugfs_init(eth);
 		if (err)
 			goto err_deinit_ppe;
+
+		for (i = 0; i < ppe_num; i++)
+			mtk_ppe_start(eth->ppe[i]);
 	}
 
 	/* we run 2 devices on the same DMA ring so we need a dummy device
@@ -7683,6 +7686,9 @@ static void mtk_remove(struct platform_device *pdev)
 		if (mac->usxgmii_pcs)
 			mtk_usxgmii_pcs_put(mac->usxgmii_pcs);
 	}
+
+	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
+		mtk_ppe_stop(eth->ppe[i]);
 
 	mtk_wed_exit();
 	mtk_hw_deinit(eth);
