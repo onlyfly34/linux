@@ -12,7 +12,7 @@
 
 #define MAX_RETRY                   25
 
-#define EN8811H_DRIVER_VERSION  "v2.0.8"
+#define EN8811H_DRIVER_VERSION  "v2.0.9"
 
 
 /***************************************************************
