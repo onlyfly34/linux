@@ -547,12 +547,6 @@ static int en8811h_load_firmware(struct phy_device *phydev)
 	if (ret < 0)
 		goto en8811h_load_firmware_out;
 
-	ret = air_buckpbus_reg_modify(phydev, EN8811H_CONTROL,
-				      EN8811H_CONTROL_INTERNAL,
-				      EN8811H_CONTROL_INTERNAL);
-	if (ret < 0)
-		return ret;
-
 	ret = air_buckpbus_reg_write(phydev, EN8811H_FW_CTRL_1,
 				     EN8811H_FW_CTRL_1_FINISH);
 	if (ret < 0)
@@ -587,12 +581,6 @@ static int en8811h_restart_mcu(struct phy_device *phydev)
 
 	ret = air_buckpbus_reg_write(phydev, EN8811H_FW_CTRL_1,
 				     EN8811H_FW_CTRL_1_START);
-	if (ret < 0)
-		return ret;
-
-	ret = air_buckpbus_reg_modify(phydev, EN8811H_CONTROL,
-				      EN8811H_CONTROL_INTERNAL,
-				      EN8811H_CONTROL_INTERNAL);
 	if (ret < 0)
 		return ret;
 
@@ -1070,11 +1058,6 @@ static int en8811h_probe(struct phy_device *phydev)
 		if (ret < 0)
 			return ret;
 
-		ret = air_buckpbus_reg_modify(phydev, EN8811H_CONTROL,
-					      EN8811H_CONTROL_INTERNAL, 0);
-		if (ret < 0)
-			return ret;
-
 		phydev_info(phydev, "EN8811H initialize OK! (%s)\n",
 			    EN8811H_DRIVER_VERSION);
 	} else
@@ -1152,11 +1135,6 @@ static int en8811h_config_init(struct phy_device *phydev)
 		if (ret < 0)
 			return ret;
 	}
-
-	ret = air_buckpbus_reg_modify(phydev, EN8811H_CONTROL,
-				      EN8811H_CONTROL_INTERNAL, 0);
-	if (ret < 0)
-		return ret;
 
 	ret = air_buckpbus_reg_read(phydev, EN8811H_CLK_CGM, &pbus_value);
 	if (ret < 0)
