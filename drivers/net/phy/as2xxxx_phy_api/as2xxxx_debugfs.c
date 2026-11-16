@@ -30,8 +30,8 @@ static const char *ETH_SPEED[6] = {
 	"10M", "100M", "1G", "2.5G", "5G", "10G",
 };
 
-static const char *SDS_SPEED[4] = {
-	"1G", "2.5G", "5G", "10G",
+static const char *SDS_SPEED[6] = {
+	"1G_X", "2.5G_X", "5G_R", "10G_R", "2.5G_R", "5G_X",
 };
 
 static unsigned short raw_eye_data[EYE_TOTAL_BYTES] = {0};
@@ -59,9 +59,9 @@ static int parse_cmd_args(const char *input, struct parsed_cmd *result, int max_
 
 	ptr = buffer;
 
-	token = strsep(&ptr, " ");
+	token = strsep(&ptr, " \t\n");
 	while (token && *token == '\0')
-		token = strsep(&ptr, " ");
+		token = strsep(&ptr, " \t\n");
 
 	if (!token)
 		return -EINVAL;
@@ -69,9 +69,14 @@ static int parse_cmd_args(const char *input, struct parsed_cmd *result, int max_
 	strscpy(result->cmd, token, sizeof(result->cmd) - 1);
 	result->cmd[sizeof(result->cmd) - 1] = '\0';
 
-	while ((token = strsep(&ptr, " ")) != NULL && count < max_args) {
+	while ((token = strsep(&ptr, " \t\n")) != NULL) {
 		if (*token == '\0')
 			continue;
+
+		if (count >= max_args) {
+			/* too many arguments, reject instead of silent drop */
+			return -E2BIG;
+		}
 
 		if (kstrtol(token, 0, &result->args[count]) != 0)
 			return -EINVAL;
@@ -290,6 +295,18 @@ static inline void printk_synce_output_clk_usage(void)
 	pr_info("echo synce_wo_jtcl [enable] > /sys/kernel/debug/{MDIOBUS}/aeon_synce_output_clk\n\n");
 	pr_info("echo synce_lock_ignore [enable] > /sys/kernel/debug/{MDIOBUS}/aeon_synce_output_clk\n\n");
 }
+
+static inline void printk_10Base_Te_test_usage(void)
+{
+	pr_info("================Please input:===================\n");
+	pr_info("echo 10MTest [mode] > /sys/kernel/debug/{MDIOBUS}/aeon_10BaseT_test\n\n");
+}
+
+static inline void printk_set_stable_gphy_data_mode_usage(void)
+{
+	pr_info("================Please input:===================\n");
+	pr_info("echo stable_gphy [enable] > /sys/kernel/debug/{MDIOBUS}/aeon_set_stable_gphy_data_mode\n\n");
+}
 /* as22xxx specific api end*/
 
 #ifdef DUAL_FLASH
@@ -507,6 +524,23 @@ static inline void printk_sds_restart_usage(void)
 	pr_info("echo sds [sds_id] > /sys/kernel/debug/{MDIOBUS}/aeon_sds_restart\n\n");
 }
 
+static inline void printk_ptp_enable_usage(void)
+{
+	pr_info("================Please input:===================\n");
+	pr_info("echo ptp [enable] > /sys/kernel/debug/{MDIOBUS}/aeon_ptp_enable\n\n");
+}
+
+static inline void printk_ptp_ms_usage(void)
+{
+	pr_info("================Please input:===================\n");
+	pr_info("echo ptp [ms] > /sys/kernel/debug/{MDIOBUS}/aeon_ptp_ms\n\n");
+}
+
+static inline void printk_ptp_simplified_usage(void)
+{
+	pr_info("================Please input:===================\n");
+	pr_info("echo ptp [ptp_enable] [synce_enable] > /sys/kernel/debug/{MDIOBUS}/aeon_ptp_simplified\n\n");
+}
 /******************************************************************************
  * Debugfs Function API
  *****************************************************************************/
@@ -1606,7 +1640,7 @@ static ssize_t as22xxx_dbg_dump_write_proc(struct file *file, const char __user 
 		pr_info("%s %s %u\n", "Link Up", "............", (eth_stat[0] == 1));
 		if (eth_stat[0] == 1) {
 			eth_spd = eth_stat[1];
-			if (eth_spd <= 64 && ((eth_spd & (eth_spd - 1)) == 0)) {
+			if (eth_spd >= MDI_CFG_SPD_T10 && eth_spd <= MDI_CFG_SPD_T10G && ((eth_spd & (eth_spd - 1)) == 0)) {
 				pr_info("%s %s %s\n", "Speed", "..............",
 					ETH_SPEED[__builtin_ctz(eth_spd) - 1]);
 			}
@@ -1640,7 +1674,7 @@ static ssize_t as22xxx_dbg_dump_write_proc(struct file *file, const char __user 
 		aeon_get_sds_link_status(sds_link, phydev);
 		aeon_sds_pcs_get_cfg(&pcs_sel, &sds_spd, phydev);
 		pr_info("%s %s %u\n", "Link Up", ".................", (sds_link[0] == 1));
-		if (sds_link[1] <= 3)
+		if (sds_link[1] <= 5)
 			pr_info("%s %s %s\n", "Speed", "...................",
 				SDS_SPEED[sds_link[1]]);
 		pr_info("%s %s %u\n", "USXGMII Mode", "............", (pcs_sel == 1));
@@ -1852,8 +1886,10 @@ static ssize_t aeon_set_sds_rx_losvth_write_proc(struct file *file, const char _
 		return -EINVAL;
 
 	ret = as22xxx_sds_rx_losvth_proc(val_string, &cmdinfo, phydev);
-	if (ret < 0)
+	if (ret < 0) {
 		printk_sds_rx_losvth_usage();
+		return ret;
+	}
 
 	return count;
 }
@@ -1905,6 +1941,7 @@ static ssize_t aeon_set_100bt_tm_adj_write_proc(struct file *file, const char __
 	struct as2xxxx_priv *priv = phydev->priv;
 	char val_string[MAX_BUF] = {0};
 	struct parsed_cmd cmdinfo = {0};
+	int input_val;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -1923,7 +1960,14 @@ static ssize_t aeon_set_100bt_tm_adj_write_proc(struct file *file, const char __
 			return -EINVAL;
 		}
 
-		priv->tm_100bt_adj_add = (int)cmdinfo.args[0];
+		input_val = (int)cmdinfo.args[0];
+
+		if (input_val < -8 || input_val > 7) {
+			printk_100bt_tm_adj_usage();
+			return -ERANGE;
+		}
+
+		priv->tm_100bt_adj_add = input_val;
 		pr_info("  Set 100bt tm adj successfully\n");
 	} else {
 		printk_100bt_tm_adj_usage();
@@ -2064,6 +2108,73 @@ static ssize_t aeon_synce_output_clk_write_proc(struct file *file, const char __
 	return count;
 }
 
+static ssize_t aeon_10Base_Te_test_read_proc(struct file *file, char __user *buf,
+					     size_t size, loff_t *ppos)
+{
+	printk_10Base_Te_test_usage();
+	return 0;
+}
+
+static ssize_t aeon_10Base_Te_test_write_proc(struct file *file, const char __user *buffer,
+					      size_t count, loff_t *pos)
+{
+	struct phy_device *phydev = file->private_data;
+	char val_string[MAX_BUF] = { 0 };
+	struct parsed_cmd cmdinfo = { 0 };
+	int ret = 0;
+
+	if (count >= sizeof(val_string))
+		return -EINVAL;
+
+	if (copy_from_user(val_string, buffer, count))
+		return -EFAULT;
+
+	val_string[count] = '\0';
+
+	if (parse_cmd_args(val_string, &cmdinfo, 1) != 0)
+		return -EINVAL;
+
+	ret = aeon_10Base_Te_test_proc(val_string, &cmdinfo, phydev);
+	if (ret < 0)
+		printk_10Base_Te_test_usage();
+
+	return count;
+}
+
+static ssize_t aeon_set_stable_gphy_data_mode_read_proc(struct file *file, char __user *buf,
+							size_t size, loff_t *ppos)
+{
+	printk_set_stable_gphy_data_mode_usage();
+	return 0;
+}
+
+static ssize_t aeon_set_stable_gphy_data_mode_write_proc(struct file *file, const char __user *buffer,
+							 size_t count, loff_t *pos)
+{
+	struct phy_device *phydev = file->private_data;
+	char val_string[MAX_BUF] = {0};
+	struct parsed_cmd cmdinfo = {0};
+	int ret = 0;
+
+	if (count >= sizeof(val_string))
+		return -EINVAL;
+
+	if (copy_from_user(val_string, buffer, count))
+		return -EFAULT;
+
+	val_string[count] = '\0';
+
+	if (parse_cmd_args(val_string, &cmdinfo, 1) != 0)
+		return -EINVAL;
+
+	ret = aeon_set_gphy_stable_data_mode_proc(val_string, &cmdinfo, phydev);
+	if (ret < 0)
+		printk_set_stable_gphy_data_mode_usage();
+
+	return count;
+}
+
+
 static ssize_t aeon_read_reg_read_proc(struct file *file, char __user *buf,
 				       size_t size, loff_t *ppos)
 {
@@ -2155,6 +2266,7 @@ static ssize_t aeon_eth_status_write_proc(struct file *file, const char __user *
 	char val_string[MAX_BUF] = { 0 };
 	struct parsed_cmd cmdinfo = { 0 };
 	unsigned short link_status, speed, value;
+	unsigned char eth_stat[3] = {0};
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -2189,6 +2301,10 @@ static ssize_t aeon_eth_status_write_proc(struct file *file, const char __user *
 				pr_info("Link up at 100M\n");
 			else if (speed == 0x40)
 				pr_info("Link up at 10M\n");
+
+			aeon_ipc_sync_parity(phydev);
+			aeon_get_eth_status(eth_stat, phydev);
+			pr_info("%s %u\n", "M/S: ", eth_stat[2]);
 		}
 	} else {
 		printk_eth_status_usage();
@@ -2430,7 +2546,7 @@ static ssize_t aeon_sds_pcs_cfg_write_proc(struct file *file, const char __user 
 	struct phy_device *phydev = file->private_data;
 	char val_string[MAX_BUF] = { 0 };
 	struct parsed_cmd cmdinfo = { 0 };
-	unsigned char pcs_sel, sds_spd;
+	unsigned char pcs_sel = 0, sds_spd = 0;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -2466,6 +2582,9 @@ static ssize_t aeon_sds_pcs_cfg_write_proc(struct file *file, const char __user 
 				pr_info("Rate Adaptation Mode!\n");
 		} else if (pcs_sel == 0)
 			pr_info("XFI Mode!\n");
+
+		if (sds_spd <= 5)
+			pr_info("SDS Speed: %s\n", SDS_SPEED[sds_spd]);
 	} else {
 		printk_sds_pcs_cfg_usage();
 	}
@@ -2610,7 +2729,7 @@ static ssize_t aeon_fw_version_write_proc(struct file *file, const char __user *
 					  size_t count, loff_t *pos)
 {
 	struct phy_device *phydev = file->private_data;
-	char val_string[MAX_BUF] = { 0 }, version1[16] = { 0 };
+	char val_string[MAX_BUF] = { 0 }, version1[17] = { 0 };/* +1 for nul terminator */
 	struct parsed_cmd cmdinfo = { 0 };
 
 	if (count >= sizeof(val_string))
@@ -2652,8 +2771,8 @@ static ssize_t aeon_temp_monitor_write_proc(struct file *file,
 	struct phy_device *phydev = file->private_data;
 	char val_string[MAX_BUF] = { 0 };
 	struct parsed_cmd cmdinfo = { 0 };
-	unsigned short tempnow[16] = { 0 }, temperature = 0;
-	unsigned int params;
+	unsigned short tempnow[16] = { 0 };
+	s32 raw_temperature, temperature;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -2671,11 +2790,9 @@ static ssize_t aeon_temp_monitor_write_proc(struct file *file,
 		aeon_ipc_temp_monitor(cmdinfo.args[0], cmdinfo.args[1], tempnow, phydev);
 		pr_info("Set temperature monitor successfully!\n");
 		if (cmdinfo.args[0] == 0x4) {
-			params = (unsigned long)(tempnow[1] | (tempnow[2] << 16));
-			temperature = params / 65536;
-			if (temperature > 32768)
-				temperature = temperature - 1 - 0xFFFF;
-			pr_info("Get temperature : %u celsius\n", temperature);
+			raw_temperature = (s32)((u32)tempnow[1] | ((u32)tempnow[2] << 16));
+			temperature = raw_temperature >> 16;
+			pr_info("Get temperature : %d celsius\n", temperature);
 		}
 	} else {
 		printk_temp_monitor_usage();
@@ -2827,6 +2944,8 @@ static ssize_t aeon_erase_flash_write_proc(struct file *file,
 	struct phy_device *phydev = file->private_data;
 	char val_string[MAX_BUF] = { 0 };
 	struct parsed_cmd cmdinfo = { 0 };
+	long flash_addr;
+	long erase_size;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -2843,8 +2962,15 @@ static ssize_t aeon_erase_flash_write_proc(struct file *file,
 		if (cmdinfo.argc != 2)
 			return -EINVAL;
 
+		flash_addr = cmdinfo.args[0];
+		erase_size = cmdinfo.args[1];
+		if (flash_addr < 0 || erase_size <= 0 ||
+		    flash_addr >= FLASH_CHIP_SIZE ||
+		    erase_size > FLASH_CHIP_SIZE - flash_addr)
+			return -ERANGE;
+
 		aeon_ipc_sync_parity(phydev);
-		aeon_ipc_erase_flash(cmdinfo.args[0], cmdinfo.args[1], 2, phydev);
+		aeon_ipc_erase_flash((unsigned int)flash_addr, (unsigned int)erase_size, 2, phydev);
 		pr_info("Erase flash successfully!\n");
 	} else {
 		printk_erase_flash();
@@ -2869,6 +2995,7 @@ static ssize_t aeon_test_mode_write_proc(struct file *file, const char __user *b
 	char val_string[MAX_BUF] = { 0 };
 	struct parsed_cmd cmdinfo = { 0 };
 	unsigned short input1 = 0;
+	unsigned short tone = 0;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -2898,6 +3025,19 @@ static ssize_t aeon_test_mode_write_proc(struct file *file, const char __user *b
 		aeon_1g_test_mode(cmdinfo.args[0], phydev);
 		pr_info("Set 1G test mode successfully!\n");
 	} else if (!strcmp(cmdinfo.cmd, "ngtest")) {
+		if (cmdinfo.argc < 2 || cmdinfo.argc > 3) {
+			pr_info("Wrong number of arguments for ngtest!\n");
+			printk_test_mode_usage();
+			return -EINVAL;
+		}
+
+		/* check speed selector: only 1/2/3 allowed */
+		if (cmdinfo.args[0] < 1 || cmdinfo.args[0] > 3) {
+			pr_info("ngtest invalid speed arg %ld\n", cmdinfo.args[0]);
+			printk_test_mode_usage();
+			return -ERANGE;
+		}
+
 		if (cmdinfo.args[0] == 1)
 			input1 = MDI_CFG_SPD_T2P5G;
 		else if (cmdinfo.args[0] == 2)
@@ -2909,13 +3049,16 @@ static ssize_t aeon_test_mode_write_proc(struct file *file, const char __user *b
 			printk_test_mode_usage();
 			return -EINVAL;
 		}
-		if (cmdinfo.argc == 3 && cmdinfo.args[1] != 4) {
-			pr_info("Test tone is useless here!\n");
-			printk_test_mode_usage();
-			return -EINVAL;
+		if (cmdinfo.argc == 3) {
+			if (cmdinfo.args[1] != 4) {
+				pr_info("Test tone is useless here!\n");
+				printk_test_mode_usage();
+				return -EINVAL;
+			}
+			tone = cmdinfo.args[2];
 		}
 		aeon_ipc_sync_parity(phydev);
-		aeon_ng_test_mode(input1, cmdinfo.args[1], cmdinfo.args[2], phydev);
+		aeon_ng_test_mode(input1, cmdinfo.args[1], tone, phydev);
 		pr_info("Set NG test mode successfully!\n");
 	} else {
 		printk_test_mode_usage();
@@ -3205,7 +3348,7 @@ static ssize_t aeon_cable_diag_write_proc(struct file *file, const char __user *
 	struct parsed_cmd cmdinfo = { 0 };
 	unsigned short ii = 0, temp[8] = { 0 }, mode = 0;
 	int output = 0;
-	unsigned short ipc_cmd_cable_diag_get, ipc_cmd_cable_diag_set;
+	unsigned short ipc_cmd_cable_diag_get = 0, ipc_cmd_cable_diag_set = 0;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -3263,6 +3406,8 @@ static ssize_t aeon_cable_diag_write_proc(struct file *file, const char __user *
 			ipc_cmd_cable_diag_set = IPC_CMD_CABLE_DIAG_SET_AS21XXX;
 		else if (phy_is_as22xxx(phydev))
 			ipc_cmd_cable_diag_set = IPC_CMD_CABLE_DIAG_SET_AS22XXX;
+		else
+			return -ENODEV;
 
 		aeon_ipc_cable_diag(ipc_cmd_cable_diag_set, temp, mode, phydev);
 	} else if (!strcmp(cmdinfo.cmd, "get")) {
@@ -3272,6 +3417,8 @@ static ssize_t aeon_cable_diag_write_proc(struct file *file, const char __user *
 			ipc_cmd_cable_diag_get = IPC_CMD_CABLE_DIAG_GET_AS21XXX;
 		else if (phy_is_as22xxx(phydev))
 			ipc_cmd_cable_diag_get = IPC_CMD_CABLE_DIAG_GET_AS22XXX;
+		else
+			return -ENODEV;
 
 		aeon_ipc_cable_diag(ipc_cmd_cable_diag_get, temp, mode, phydev);
 		pr_info("channel length(m) : ");
@@ -3279,8 +3426,8 @@ static ssize_t aeon_cable_diag_write_proc(struct file *file, const char __user *
 			pr_info("%u  %u  ", temp[ii] & 0xff, (temp[ii] >> 8));
 		pr_info("\nimp_type : ");
 		for (ii = 0; ii < CHAN_NUM / 2; ii++)
-			pr_info("%s  %s  ", IMP_TYPE_STR[temp[ii + CHAN_NUM / 2] & 0xff],
-				IMP_TYPE_STR[(temp[ii + CHAN_NUM / 2] >> 8)]);
+			pr_info("%s  %s  ", IMP_TYPE_STR[temp[ii + CHAN_NUM / 2] & 0x03],
+				IMP_TYPE_STR[(temp[ii + CHAN_NUM / 2] >> 8) & 0x03]);
 		pr_info("\nres_conf : ");
 		pr_info("0x%x\n", temp[CHAN_NUM] & 0xff);
 	} else {
@@ -3325,6 +3472,7 @@ static ssize_t aeon_eye_diagram_write_proc(struct file *file, const char __user 
 			aeon_ipc_eye_scan(0, grp, &raw_eye_data[grp * EYE_STRIDE], phydev);
 		}
 	} else if (!strcmp(cmdinfo.cmd, "eyeshow")) {
+		msleep(20);
 		for (ii = 0; ii < EYE_TOTAL_BYTES; ii++) {
 			if ((ii + 1) % 16 == 0) {
 				pr_info("%s\n", buf);
@@ -3487,11 +3635,12 @@ static ssize_t aeon_read_log_write_proc(struct file *file, const char __user *bu
 					size_t count, loff_t *pos)
 {
 	struct phy_device *phydev = file->private_data;
-	unsigned short log_size = 0, buf_size = 0, wptr = 0, i = 0;
+	unsigned short log_size = 0, buf_size = 0;
 	char *log_raw = NULL;
 	char val_string[MAX_BUF] = {0};
 	struct parsed_cmd cmdinfo = {0};
-	unsigned short start = 0, print_len = 0;
+	unsigned int wptr = 0, i = 0, start = 0, print_len = 0;
+	int ret;
 
 	if (count >= sizeof(val_string))
 		return -EINVAL;
@@ -3518,7 +3667,11 @@ static ssize_t aeon_read_log_write_proc(struct file *file, const char __user *bu
 			if (buf_size > IPC_PAYLOAD_SIZE)
 				buf_size = IPC_PAYLOAD_SIZE;
 
-			aeon_ipc_read_log(buf_size, wptr, log_raw, phydev);
+			ret = aeon_ipc_read_log(buf_size, (u16)wptr, log_raw, phydev);
+			if (ret) {
+				kfree(log_raw);
+				return ret;
+			}
 			wptr += buf_size;
 		}
 
@@ -3623,6 +3776,218 @@ static ssize_t aeon_sds_restart_write_proc(struct file *file, const char __user 
 	} else {
 		printk_sds_restart_usage();
 	}
+
+	return count;
+}
+
+/*
+ * Copy a debugfs write from user space and split it into cmd + args.
+ * Return 0 on success or a negative errno.
+ */
+static int aeon_ptp_parse_user_cmd(const char __user *buffer, size_t count,
+				   struct parsed_cmd *cmdinfo, int max_args)
+{
+	char val_string[MAX_BUF] = { 0 };
+
+	if (count >= sizeof(val_string))
+		return -EINVAL;
+
+	if (copy_from_user(val_string, buffer, count))
+		return -EFAULT;
+
+	val_string[count] = '\0';
+
+	return parse_cmd_args(val_string, cmdinfo, max_args);
+}
+
+/*
+ * Poll an FSM status getter until it reports @target or @retries polls elapse.
+ * @last_sts receives the last status read. Return 0 or -ETIMEDOUT.
+ */
+static int aeon_wait_fsm_sts(struct phy_device *phydev,
+			     unsigned short (*get_sts)(struct phy_device *),
+			     unsigned short target, unsigned int retries,
+			     unsigned short *last_sts)
+{
+	unsigned int i;
+
+	for (i = 0; i < retries; i++) {
+		*last_sts = get_sts(phydev);
+		if (*last_sts == target)
+			return 0;
+		msleep(TRACKING_POLL_INTERVAL_MS);
+	}
+
+	return -ETIMEDOUT;
+}
+
+static int aeon_ptp_set_enable(struct phy_device *phydev, bool enable)
+{
+	const char *action = enable ? "Enable" : "Disable";
+	unsigned short sts = 0;
+	int ret;
+
+	aeon_ptp_enable(enable, phydev);
+	ret = aeon_wait_fsm_sts(phydev, aeon_ptp_fsm_sts,
+				enable ? PTP_FSM_STS_RUNNING : PTP_FSM_STS_IDLE,
+				TRACKING_WAITING_FOUR_SECOND, &sts);
+	if (ret)
+		pr_info("  %s ptp fail, sts %u\n", action, sts);
+	else
+		pr_info("  %s ptp successful\n", action);
+
+	return ret;
+}
+
+static int aeon_synce_set_enable(struct phy_device *phydev, bool enable)
+{
+	const char *action = enable ? "Enable" : "Disable";
+	unsigned short sts = 0;
+	int ret;
+
+	/* stop synce first, reconfigure mode and restart it when enabling */
+	aeon_synce_enable_cfg(enable, 0, phydev);
+	if (enable) {
+		aeon_synce_mode_cfg(2, phydev);
+		aeon_synce_enable_cfg(1, 1, phydev);
+	}
+
+	ret = aeon_wait_fsm_sts(phydev, aeon_synce_fsm_sts,
+				enable ? SYNCE_FSM_STS_LOCKED : SYNCE_FSM_STS_IDLE,
+				TRACKING_WAITING_ONE_MINUTE, &sts);
+	if (ret)
+		pr_info("  %s synce fail, sts %u\n", action, sts);
+	else
+		pr_info("  %s synce successful\n", action);
+
+	return ret;
+}
+
+static inline bool aeon_arg_is_bool(long val)
+{
+	return val == 0 || val == 1;
+}
+
+static ssize_t aeon_ptp_enable_read_proc(struct file *file, char __user *buffer,
+					 size_t count, loff_t *pos)
+{
+	printk_ptp_enable_usage();
+	return 0;
+}
+
+static ssize_t aeon_ptp_enable_write_proc(struct file *file, const char __user *buffer,
+					  size_t count, loff_t *pos)
+{
+	struct phy_device *phydev = file->private_data;
+	struct parsed_cmd cmdinfo = { 0 };
+	int ret;
+
+	ret = aeon_ptp_parse_user_cmd(buffer, count, &cmdinfo, 1);
+	if (ret)
+		return ret;
+
+	if (strcmp(cmdinfo.cmd, "ptp")) {
+		printk_ptp_enable_usage();
+		return count;
+	}
+
+	if (cmdinfo.argc != 1 || !aeon_arg_is_bool(cmdinfo.args[0])) {
+		printk_ptp_enable_usage();
+		return -EINVAL;
+	}
+
+	aeon_ipc_sync_parity(phydev);
+	aeon_ptp_set_enable(phydev, cmdinfo.args[0]);
+
+	return count;
+}
+
+static ssize_t aeon_ptp_ms_read_proc(struct file *file, char __user *buffer,
+				     size_t count, loff_t *pos)
+{
+	printk_ptp_ms_usage();
+	return 0;
+}
+
+static ssize_t aeon_ptp_ms_write_proc(struct file *file, const char __user *buffer,
+				      size_t count, loff_t *pos)
+{
+	struct phy_device *phydev = file->private_data;
+	struct parsed_cmd cmdinfo = { 0 };
+	int ret;
+
+	ret = aeon_ptp_parse_user_cmd(buffer, count, &cmdinfo, 1);
+	if (ret)
+		return ret;
+
+	if (strcmp(cmdinfo.cmd, "ptp")) {
+		printk_ptp_ms_usage();
+		return count;
+	}
+
+	if (cmdinfo.argc != 1 || !aeon_arg_is_bool(cmdinfo.args[0])) {
+		printk_ptp_ms_usage();
+		return -EINVAL;
+	}
+
+	aeon_ipc_sync_parity(phydev);
+	aeon_ptp_ms(cmdinfo.args[0], phydev);
+	pr_info("  Set ms cfg successful\n");
+
+	return count;
+}
+
+static ssize_t aeon_ptp_simplified_enable_read_proc(struct file *file, char __user *buffer,
+						    size_t count, loff_t *pos)
+{
+	printk_ptp_simplified_usage();
+	return 0;
+}
+
+static ssize_t aeon_ptp_simplified_enable_write_proc(struct file *file, const char __user *buffer,
+						     size_t count, loff_t *pos)
+{
+	struct phy_device *phydev = file->private_data;
+	struct parsed_cmd cmdinfo = { 0 };
+	unsigned char eth_stat[3] = { 0 };
+	unsigned char link_ms, ptp_ms;
+	bool ptp_en, synce_en;
+	int ret;
+
+	ret = aeon_ptp_parse_user_cmd(buffer, count, &cmdinfo, 2);
+	if (ret)
+		return ret;
+
+	if (strcmp(cmdinfo.cmd, "ptp")) {
+		printk_ptp_simplified_usage();
+		return count;
+	}
+
+	if (cmdinfo.argc != 2 || !aeon_arg_is_bool(cmdinfo.args[0]) ||
+	    !aeon_arg_is_bool(cmdinfo.args[1])) {
+		printk_ptp_simplified_usage();
+		return -EINVAL;
+	}
+
+	ptp_en = cmdinfo.args[0];
+	synce_en = cmdinfo.args[1];
+
+	aeon_ipc_sync_parity(phydev);
+	aeon_get_eth_status(eth_stat, phydev);
+	link_ms = eth_stat[2];
+	if (link_ms > 1) {
+		pr_info("  Unknown link M/S status %u\n", link_ms);
+		return -EIO;
+	}
+
+	/* ptp follows link M/S when enabled, and is left in mode 1 when disabled */
+	ptp_ms = ptp_en ? link_ms : 1;
+	aeon_ptp_ms(ptp_ms, phydev);
+	aeon_ptp_set_enable(phydev, ptp_en);
+
+	/* synce only applies when link M/S status is 0 */
+	if (link_ms == 0)
+		aeon_synce_set_enable(phydev, synce_en);
 
 	return count;
 }
@@ -3850,6 +4215,21 @@ static const struct file_operations aeon_synce_output_clk = {
 	.read = aeon_synce_output_clk_read_proc,
 	.write = aeon_synce_output_clk_write_proc,
 };
+
+static const struct file_operations aeon_10BaseT_test = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = aeon_10Base_Te_test_read_proc,
+	.write = aeon_10Base_Te_test_write_proc,
+};
+
+static const struct file_operations aeon_set_stable_gphy_data_mode = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = aeon_set_stable_gphy_data_mode_read_proc,
+	.write = aeon_set_stable_gphy_data_mode_write_proc,
+};
+
 #ifdef DUAL_FLASH
 static const struct file_operations aeon_burn_flash_image_fops = {
 	.owner = THIS_MODULE,
@@ -4083,25 +4463,53 @@ static const struct file_operations aeon_restart_sds = {
 	.write = aeon_sds_restart_write_proc,
 };
 
+static const struct file_operations aeon_ptp_enable_s = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = aeon_ptp_enable_read_proc,
+	.write = aeon_ptp_enable_write_proc,
+};
+
+static const struct file_operations aeon_ptp_ms_s = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = aeon_ptp_ms_read_proc,
+	.write = aeon_ptp_ms_write_proc,
+};
+
+static const struct file_operations aeon_ptp_simplified_enable = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = aeon_ptp_simplified_enable_read_proc,
+	.write = aeon_ptp_simplified_enable_write_proc,
+};
+
 int as2xxxx_debugfs_init(struct phy_device *phydev)
 {
-	struct as2xxxx_priv *priv = phydev->priv;
-	struct an_mdi_cfg *priv_data = &priv->mdi_cfg;
-	struct dentry *debugfs_root = priv->debugfs_root;
 	int ret = 0;
+	struct as2xxxx_priv *priv;
+	struct dentry *debugfs_root;
+	struct an_mdi_cfg *priv_data;
 
 	if (!phydev) {
-		phydev_err(phydev, "%s:phydevice is NULL\n", __func__);
+		pr_err("%s:phydevice is NULL\n", __func__);
 		return -EINVAL;
 	}
 
+	priv = phydev->priv;
+	if (!priv)
+		return -ENODEV;
+
 	debugfs_root = debugfs_create_dir(dev_name(&phydev->mdio.dev), NULL);
-	if (!debugfs_root) {
+	if (IS_ERR_OR_NULL(debugfs_root)) {
 		phydev_err(phydev, "%s:err at %d\n", __func__, __LINE__);
-		return -ENOMEM;
+		return debugfs_root ? PTR_ERR(debugfs_root) : -ENOMEM;
 	}
 
+	priv->debugfs_root = debugfs_root;
+
 	/* init the data structure */
+	priv_data = &priv->mdi_cfg;
 	priv_data->top_spd = 0xF;
 	priv_data->eee_spd = 0xFF;
 	priv_data->fr_spd = 0xF;
@@ -4203,6 +4611,10 @@ int as2xxxx_debugfs_init(struct phy_device *phydev)
 				    &aeon_synce_output_clk);
 		debugfs_create_file("aeon_set_100bt_tm_adj", 0644, debugfs_root, phydev,
 				    &aeon_set_100bt_tm_adj);
+		debugfs_create_file("aeon_10BaseT_test", 0644, debugfs_root, phydev,
+				    &aeon_10BaseT_test);
+		debugfs_create_file("aeon_set_stable_gphy_data_mode", 0644, debugfs_root, phydev,
+				    &aeon_set_stable_gphy_data_mode);
 	}
 
 	debugfs_create_file("aeon_read_reg", 0644, debugfs_root, phydev,
@@ -4251,16 +4663,23 @@ int as2xxxx_debugfs_init(struct phy_device *phydev)
 			    &aeon_enable_an);
 	debugfs_create_file("aeon_sds_restart", 0644, debugfs_root, phydev,
 			    &aeon_restart_sds);
-
-	priv->debugfs_root = debugfs_root;
-
+	debugfs_create_file("aeon_ptp_enable", 0644, debugfs_root, phydev,
+			    &aeon_ptp_enable_s);
+	debugfs_create_file("aeon_ptp_ms", 0644, debugfs_root, phydev,
+			    &aeon_ptp_ms_s);
+	debugfs_create_file("aeon_ptp_simplified", 0644, debugfs_root, phydev,
+			    &aeon_ptp_simplified_enable);
 	return ret;
 }
 
 void as2xxxx_debugfs_remove(struct phy_device *phydev)
 {
-	struct as2xxxx_priv *priv = phydev->priv;
+	struct as2xxxx_priv *priv;
 
+	if (!phydev || !phydev->priv)
+		return;
+
+	priv = phydev->priv;
 	debugfs_remove_recursive(priv->debugfs_root);
 	priv->debugfs_root = NULL;
 }

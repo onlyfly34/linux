@@ -71,6 +71,21 @@ enum ipc_data_type_t {
 #define FLASH_SECTOR_SIZE 4096
 
 /**
+ * @brief syncE/PTP state of tracking waiting time
+ */
+#define TRACKING_WAITING_ONE_MINUTE 600
+#define TRACKING_WAITING_FOUR_SECOND 40
+#define TRACKING_POLL_INTERVAL_MS 100
+
+/**
+ * @brief PTP/syncE FSM states reported by firmware
+ */
+#define PTP_FSM_STS_IDLE 0
+#define PTP_FSM_STS_RUNNING 4
+#define SYNCE_FSM_STS_IDLE 0
+#define SYNCE_FSM_STS_LOCKED 5
+
+/**
  * @brief ipc related address
  */
 #define AEON_REG_ADDR_OFFSET 0xEA000000
@@ -220,12 +235,14 @@ enum ipc_second_level_irq_cmd {
 enum dbg_second_level_dbgcmd_cmd {
 	IPC_DBGCMD_NGPHY = 0x80,
 	DBG_CFG_COM = 0x88,
+	IPC_DBGCMD_GPHY = 0x89,
 	IPC_DBGCMD_DPC = 0x8b,
 	IPC_DBGCMD_SDS = 0x96,
 	IPC_DBGCMD_CU_AN = 0xA0,
 	CFG_CABLE_DIAG  = 0xa4,
 	IPC_DBGCMD_AUTO_LINK = 0xA9,
 	IPC_DBGCMD_SYNCE = 0xAC,
+	IPC_DBGCMD_PTP = 0xAF,
 };
 
 enum ipc_second_level_info_cmd {
@@ -258,6 +275,7 @@ enum ipc_third_level_dirct_cmd {
 	CFG_SDS2ND_EN = 17,
 	CFG_SDS2ND_MODE = 18,
 	CFG_SDS2ND_EQ = 19,
+	CFG_DPC_FSM_START = 20,
 };
 
 enum dbg_third_level_synce_cmd {
@@ -268,10 +286,16 @@ enum dbg_third_level_synce_cmd {
 	CFG_SYNCE_LOCK_IGNORE = 8,
 	IPC_SYNCE_ENABLE_GET = 9,
 	IPC_SYNCE_MODE_GET = 10,
+	IPC_SYNCE_FSM_STS = 13,
 };
 
 enum dbg_third_level_cfg_com_cmd {
 	DBG_GET_DP_SNR = 21,
+};
+
+/* ====================== GPHY CMD ====================== */
+enum ipc_third_level_gphy_cmd {
+	IPC_CMD_STABLE_DATA_MODE = 2,
 };
 
 /* ====================== DPC CMD ====================== */
@@ -283,6 +307,7 @@ enum dbg_third_level_dpc_cmd_common {
 
 /* AS22XXX specific */
 enum dbg_third_level_dpc_cmd_as22xxx {
+	CFG_DPC_MODE_CFG = 0,
 	CFG_DPC_SDS_SET_CFG = 2,
 	CFG_DPC_SDS_GET_CFG = 3,
 	CFG_DPC_BUFFER_SET_CFG = 4,
@@ -305,6 +330,11 @@ enum dbg_third_level_dpc_cmd_as22xxx {
 	CFG_PKT_FIFO_FULL_TH = 21,
 	CFG_PKT_FIFO_FULL_TH_GET = 23,
 	DBG_CL37_AN_STAT = 24,
+	DBG_GET_EEE_CLK_STOP_CAP = 25,
+	DBG_GET_DP_MON_INFO = 26,
+	CFG_GE_EEE_PATCH = 27,
+	CFG_SDS_WAIT_ETH = 28,
+	GET_SDS_WAIT_ETH = 29,
 };
 
 /* AS21XXX specific */
@@ -405,6 +435,12 @@ enum dbg_third_level_an_cmd {
 	IPC_CMD_CU_AN_GENG_SINGLE_SPD = 17,
 };
 
+enum ipc_third__level_ptp_cmd {
+	CFG_PTP_ENABLE = 0,
+	CFG_PTP_MODE = 1,
+	GET_PTP_FSM_STS = 9,
+};
+
 enum ipc_fourth_level_an_cmd {
 	MDI_CFG_MAN_MDI = 0,
 	MDI_CFG_CU_AN_ENABLE = 1,
@@ -464,6 +500,15 @@ struct parsed_cmd {
 	int argc;
 };
 
+#define XGMII_START      0xFB
+#define XGMII_PREAMBLE   0x55
+#define XGMII_SFD        0xD5
+#define XGMII_TERMINATE  0xFD
+#define XGMII_IDLE       0x07
+struct xgmii_word_t {
+	unsigned long txd_word;   /* 64bit, each lane occupies 8 bit */
+	unsigned char txc_mask;   /* 8bit, each lane occupies 1 bit */
+};
 /******************************************************************************
  * Function Definition Macros
  *****************************************************************************/
@@ -682,6 +727,12 @@ void aeon_synce_lock_ignore(unsigned char enable, struct phy_device *phydev);
 int aeon_synce_output_clk_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
 
 /**
+ * @brief command part for get synce fsm sts
+ * @return get synce fsm status
+ */
+unsigned short aeon_synce_fsm_sts(struct phy_device *phydev);
+
+/**
  * @brief Configure PCS mode and speed of serdes.
  * @param pcs_mode 1 : 64/66B, 0 : 8B/10B.
  * @param sds_spd 3 : 10G, 2 : 5G, 1 : 2.5G, 0 : 1G.
@@ -884,8 +935,8 @@ void aeon_ipc_set_fsm_mode(unsigned short fsm, unsigned short mode,
 /**
  * @brief Update flash image.
  */
-void aeon_update_flash(const char *firmware, unsigned int flash_start,
-		       struct phy_device *phydev);
+int aeon_update_flash(const char *firmware, unsigned int flash_start,
+		      struct phy_device *phydev);
 
 /**
  * @brief Set ipc command for NG test mode.
@@ -1136,10 +1187,56 @@ int aeon_set_rmt_lpbk_proc(const char *val_string, struct parsed_cmd *cmdinfo, s
 /**
  * @brief Set single speed enabled for 1G/2.5G/5G/10G.
  */
-void aeon_set_geng_single_spd_lpbk(unsigned char en, struct phy_device *phydev);
+void aeon_set_geng_single_spd_en(unsigned char en, struct phy_device *phydev);
 
 /**
  * @brief Common part for set_single_spd_write_proc.
  */
 int aeon_set_geng_single_spd_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief Configure 10M test based on payload mode.
+ */
+void aeon_10Base_Te_test(unsigned char payload_mode, struct phy_device *phydev);
+
+/**
+ * @brief Common part for aeon_10Base_Te_test_write_proc.
+ */
+int aeon_10Base_Te_test_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
+
+/**
+ * @brief enable ptp feature.
+ */
+void aeon_ptp_enable(unsigned char enable, struct phy_device *phydev);
+
+/**
+ * @brief cfg ptp ms.
+ */
+void aeon_ptp_ms(unsigned char ms, struct phy_device *phydev);
+
+/**
+ * @brief cfg ptp ms.
+ * @return get ptp fsm status
+ */
+unsigned short aeon_ptp_fsm_sts(struct phy_device *phydev);
+
+/**
+ * @brief Set the sds wait eth.
+ */
+void aeon_set_sds_wait_eth(unsigned char sds_wait_eth, struct phy_device *phydev);
+
+/**
+ * @brief Get the sds wait eth.
+ */
+void aeon_get_sds_wait_eth(unsigned char *sds_wait_eth, struct phy_device *phydev);
+
+/**
+ * @brief Enable/disable gphy stable data_mode.
+ */
+void aeon_set_gphy_stable_data_mode(unsigned char enable, struct phy_device *phydev);
+
+/**
+ * @brief Common part for set_gphy_stable_data_mode.
+ */
+int aeon_set_gphy_stable_data_mode_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev);
 #endif

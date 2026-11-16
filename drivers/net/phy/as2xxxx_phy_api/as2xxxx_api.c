@@ -23,10 +23,15 @@
 #include "as2xxxx_api.h"
 #include <linux/slab.h>
 #include <linux/string.h>
+#include "../as2xxxx.h"
+#include <linux/types.h>
+#include <linux/random.h>
 
 MODULE_DESCRIPTION("Aeonsemi AS2XXXX PHY api drivers");
 MODULE_AUTHOR("Aeonsemi");
 MODULE_LICENSE("GPL v2");
+
+static void aeon_ipc_sync_parity_unlocked(struct phy_device *phydev);
 
 /******************************************************************************
  * Low-Level MDIO Function Interface
@@ -34,12 +39,10 @@ MODULE_LICENSE("GPL v2");
 static unsigned short aeon_mdio_read_reg(struct phy_device *phydev,
 					 unsigned int reg_addr)
 {
-	unsigned short val = 0;
 	unsigned short dev_addr = (reg_addr >> 17) & 0x1F;
 	unsigned short phy_reg = (reg_addr >> 1) & 0xFFFF;
 
-	val = aeon_cl45_read(phydev, dev_addr, phy_reg);
-	return val;
+	return aeon_cl45_read(phydev, dev_addr, phy_reg);
 }
 
 static void aeon_mdio_write_reg(struct phy_device *phydev, unsigned int reg_addr,
@@ -134,6 +137,12 @@ static void aeon_receive_ipc_data(struct phy_device *phydev, unsigned short len,
 				  unsigned short *data)
 {
 	int ii;
+	struct as2xxxx_priv *priv = phydev->priv;
+
+	if (!priv)
+		return;
+
+	mutex_lock(&priv->ipc_lock);
 
 	if (len > 8)
 		len = 8;
@@ -141,18 +150,20 @@ static void aeon_receive_ipc_data(struct phy_device *phydev, unsigned short len,
 		*(data + ii) = aeon_mdio_read_reg(phydev, IPC_DATA0_BASEADDR +
 								  (ii << 1));
 	}
+
+	mutex_unlock(&priv->ipc_lock);
 }
 
-static atomic_t ipc_cmd_num = ATOMIC_INIT(0);
-static unsigned int get_par(void)
+static unsigned int get_par(struct phy_device *phydev)
 {
-	unsigned int cmd_num = (unsigned int)atomic_read(&ipc_cmd_num);
+	struct as2xxxx_priv *priv = phydev->priv;
 
-	return cmd_num & 0x1;
+	return priv->ipc_cmd_num & 0x1;
 }
 
-static void aeon_ipc_build_cmd(unsigned short *cmd, short opcode, short size)
+static void aeon_ipc_build_cmd(struct phy_device *phydev, unsigned short *cmd, short opcode, short size)
 {
+	struct as2xxxx_priv *priv = phydev->priv;
 	/*
 	 * """Construct the full command word.
 	 * 16-bit register is laid out as follows:
@@ -166,28 +177,40 @@ static void aeon_ipc_build_cmd(unsigned short *cmd, short opcode, short size)
 
 	_cmd = (size_bits << IPC_NB_OPCODE) + opcode_bits;
 
-	if (get_par() == 0)
+	if (get_par(phydev) == 0)
 		_cmd &= ~IPC_CMD_PARITY;
 	else
 		_cmd |= IPC_CMD_PARITY;
 
 	*cmd = _cmd;
-	atomic_inc(&ipc_cmd_num);
+	priv->ipc_cmd_num++;
+}
+
+static void aeon_send_ipc_msg_unlocked(struct phy_device *phydev, unsigned int len,
+				       unsigned short *val, short opcode, short size)
+{
+	unsigned short cmd;
+
+	aeon_set_ipc_data_reg(phydev, len, val);
+	aeon_ipc_build_cmd(phydev, &cmd, opcode, size);
+	aeon_send_ipc_cmd(phydev, cmd);
 }
 
 static void aeon_send_ipc_msg(struct phy_device *phydev, unsigned int len,
 			      unsigned short *val, short opcode, short size)
 {
-	unsigned short cmd;
+	struct as2xxxx_priv *priv = phydev->priv;
 
-	aeon_set_ipc_data_reg(phydev, len, val);
-	aeon_ipc_build_cmd(&cmd, opcode, size);
-	aeon_send_ipc_cmd(phydev, cmd);
+	if (!priv)
+		return;
+	mutex_lock(&priv->ipc_lock);
+	aeon_send_ipc_msg_unlocked(phydev, len, val, opcode, size);
+	mutex_unlock(&priv->ipc_lock);
 }
 
-static unsigned short aeon_ipc_wait_cmd_done(struct phy_device *phydev,
-					     unsigned long *ns,
-					     unsigned short *ret_size)
+static unsigned short aeon_ipc_wait_cmd_done_unlocked(struct phy_device *phydev,
+						      unsigned long *ns,
+						      unsigned short *ret_size)
 {
 	/*
 	 * """Wait until IPC status handshake returns DONE or READY.
@@ -217,7 +240,7 @@ static unsigned short aeon_ipc_wait_cmd_done(struct phy_device *phydev,
 		mdelay(10);
 		sts = aeon_get_ipc_status(phydev);
 		aeon_ipc_parse_sts(sts, &status, &opcode, ret_size, &ret_par);
-		par = (get_par() != ret_par);
+		par = (get_par(phydev) != ret_par);
 
 		/* Check return status */
 		if (status == IPC_STS_CMD_ERROR)
@@ -234,26 +257,49 @@ static unsigned short aeon_ipc_wait_cmd_done(struct phy_device *phydev,
 	return status;
 }
 
+static unsigned short aeon_ipc_wait_cmd_done(struct phy_device *phydev,
+					     unsigned long *ns,
+					     unsigned short *ret_size)
+{
+	unsigned short status = 0;
+	struct as2xxxx_priv *priv = phydev->priv;
+
+	if (!priv)
+		return IPC_STS_CMD_ERROR;
+
+	mutex_lock(&priv->ipc_lock);
+	status = aeon_ipc_wait_cmd_done_unlocked(phydev, ns, ret_size);
+	mutex_unlock(&priv->ipc_lock);
+
+	return status;
+}
+
 void aeon_ipc_cfg_param_direct(unsigned int data_len, unsigned short *data,
 			       struct phy_device *phydev)
 {
+	struct as2xxxx_priv *priv = phydev->priv;
 	unsigned short cmd, status, ret_size;
 	struct device *dev = phydev_dev(phydev);
 	unsigned short buf[8] = {0};
+
+	if (!priv)
+		return;
+
+	mutex_lock(&priv->ipc_lock);
 
 	buf[0] = IPC_CMD_CFG_DIRECT;
 	if (data_len >= 7)
 		data_len = 7;
 	memcpy(&buf[1], data, data_len * 2);
 	aeon_set_ipc_data_reg(phydev, data_len + 1, buf);
-	aeon_ipc_build_cmd(&cmd, IPC_CMD_CFG_PARAM, 2 * (data_len + 1));
+	aeon_ipc_build_cmd(phydev, &cmd, IPC_CMD_CFG_PARAM, 2 * (data_len + 1));
 	aeon_send_ipc_cmd(phydev, cmd);
 
-	status = aeon_ipc_wait_cmd_done(phydev, NULL, &ret_size);
+	status = aeon_ipc_wait_cmd_done_unlocked(phydev, NULL, &ret_size);
+	mutex_unlock(&priv->ipc_lock);
 	if (status != IPC_STS_CMD_SUCCESS) {
 		dev_err(dev, "IPC cfg param direct return status: %x\n",
 			status);
-		return;
 	}
 }
 
@@ -265,8 +311,8 @@ static unsigned short aeon_ipc_dbg_cmd(struct phy_device *phydev, unsigned short
 	data[0] = (dbg_sec << 8) | dbg_cmd;
 	data[1] = size;
 	data[2] = 0;
-	aeon_send_ipc_msg(phydev, 3, data, IPC_OPCODE_DBGCMD, 6);
-	status = aeon_ipc_wait_cmd_done(phydev, NULL, &ret_size);
+	aeon_send_ipc_msg_unlocked(phydev, 3, data, IPC_OPCODE_DBGCMD, 6);
+	status = aeon_ipc_wait_cmd_done_unlocked(phydev, NULL, &ret_size);
 	if (status != IPC_STS_CMD_SUCCESS)
 		return IPC_STS_CMD_ERROR;
 
@@ -311,9 +357,9 @@ static unsigned short aeon_ipc_wbuf(struct phy_device *phydev,
 			}
 		}
 
-		aeon_send_ipc_msg(phydev, write_size_words, write_ipc_data,
+		aeon_send_ipc_msg_unlocked(phydev, write_size_words, write_ipc_data,
 				  IPC_OPCODE_WBUF, write_size_bytes);
-		status = aeon_ipc_wait_cmd_done(phydev, NULL, &ret_size);
+		status = aeon_ipc_wait_cmd_done_unlocked(phydev, NULL, &ret_size);
 		if (status != IPC_STS_CMD_SUCCESS) {
 			phydev_err(phydev, "Write buffer command failed %x\n", status);
 			return IPC_STS_CMD_ERROR;
@@ -328,9 +374,9 @@ static unsigned short aeon_ipc_poll(struct phy_device *phydev)
 	unsigned short done = 0, iter = 0, status = 0, ret_size = 0, cmd = 0;
 
 	while ((done == 0) && (iter < MAX_POLL)) {
-		aeon_ipc_build_cmd(&cmd, IPC_OPCODE_POLL, 0);
+		aeon_ipc_build_cmd(phydev, &cmd, IPC_OPCODE_POLL, 0);
 		aeon_send_ipc_cmd(phydev, cmd);
-		status = aeon_ipc_wait_cmd_done(phydev, NULL, &ret_size);
+		status = aeon_ipc_wait_cmd_done_unlocked(phydev, NULL, &ret_size);
 		if (status != IPC_STS_CMD_SUCCESS) {
 			phydev_err(phydev, "Read buffer command failed %x\n", status);
 			return IPC_STS_CMD_ERROR;
@@ -338,6 +384,11 @@ static unsigned short aeon_ipc_poll(struct phy_device *phydev)
 		done = aeon_mdio_read_reg(phydev, IPC_DATA0_BASEADDR);
 
 		iter++;
+	}
+
+	if (!done) {
+		phydev_err(phydev, "IPC poll timeout, max poll %u reached\n", MAX_POLL);
+		return IPC_STS_CMD_ERROR;
 	}
 
 	return IPC_STS_CMD_SUCCESS;
@@ -354,6 +405,9 @@ static unsigned short aeon_ipc_recv(struct phy_device *phydev,
 	unsigned short *dst;
 	unsigned int *dst_int;
 	int i;
+	unsigned int remain;
+	unsigned int copy_len;
+	unsigned char payload_buf[IPC_PAYLOAD_SIZE];
 
 	if (recv_buf && recv_size > 0) {
 		if (recv_type != IPC_DATA_UINT8) {
@@ -367,10 +421,13 @@ static unsigned short aeon_ipc_recv(struct phy_device *phydev,
 		}
 
 		while (recv_size > ctr) {
+			remain = recv_size - ctr;
+			copy_len = min_t(unsigned int, remain, IPC_PAYLOAD_SIZE);
+
 			p_data = read_target + ctr;
-			aeon_ipc_build_cmd(&cmd, IPC_OPCODE_RBUF, 0);
+			aeon_ipc_build_cmd(phydev, &cmd, IPC_OPCODE_RBUF, 0);
 			aeon_send_ipc_cmd(phydev, cmd);
-			status = aeon_ipc_wait_cmd_done(phydev, NULL, &ret_size);
+			status = aeon_ipc_wait_cmd_done_unlocked(phydev, NULL, &ret_size);
 
 			if (status != IPC_STS_CMD_SUCCESS) {
 				if (recv_type != IPC_DATA_UINT8)
@@ -380,11 +437,12 @@ static unsigned short aeon_ipc_recv(struct phy_device *phydev,
 
 			for (i = 0; i < IPC_PAYLOAD_WORDS; ++i) {
 				reg_val = aeon_mdio_read_reg(phydev, IPC_DATA0_BASEADDR + (i << 1));
-				p_data[i * 2] = reg_val & 0xFF;
-				p_data[i * 2 + 1] = (reg_val >> 8) & 0xFF;
+				payload_buf[i * 2] = reg_val & 0xFF;
+				payload_buf[i * 2 + 1] = (reg_val >> 8) & 0xFF;
 			}
+			memcpy(p_data, payload_buf, copy_len);
 
-			ctr += IPC_PAYLOAD_SIZE;
+			ctr += copy_len;
 		}
 
 		if (recv_type != IPC_DATA_UINT8) {
@@ -414,9 +472,15 @@ static unsigned short aeon_ipc_operation(struct phy_device *phydev, unsigned sho
 					 void *recv_buf, unsigned short recv_size,
 					 enum ipc_data_type_t recv_type)
 {
-	unsigned short ret;
+	struct as2xxxx_priv *priv = phydev->priv;
+	unsigned short ret = IPC_STS_CMD_ERROR;
 	unsigned short write_size_bytes = 0;
 	unsigned short write_size_words = 0;
+
+	if (!priv)
+		return ret;
+
+	mutex_lock(&priv->ipc_lock);
 
 	if (write_data && write_size > 0) {
 		write_size_bytes = write_size * write_type;
@@ -427,22 +491,22 @@ static unsigned short aeon_ipc_operation(struct phy_device *phydev, unsigned sho
 	ret = aeon_ipc_dbg_cmd(phydev, dbg_sec, dbg_cmd, write_size_bytes);
 	if (ret != IPC_STS_CMD_SUCCESS) {
 		phydev_err(phydev, "AS2xxxx debug command failed %x\n", ret);
-		return IPC_STS_CMD_ERROR;
+		goto out;
 	}
-	aeon_ipc_sync_parity(phydev);
+	aeon_ipc_sync_parity_unlocked(phydev);
 
 	/* Step 2 */
 	ret = aeon_ipc_wbuf(phydev, write_data, write_size, write_type,
 				write_size_bytes, write_size_words);
 	if (ret != IPC_STS_CMD_SUCCESS) {
 		phydev_err(phydev, "AS2xxxx write buffer command failed %x\n", ret);
-		return IPC_STS_CMD_ERROR;
+		goto out;
 	}
-	aeon_ipc_sync_parity(phydev);
+	aeon_ipc_sync_parity_unlocked(phydev);
 	ret = aeon_ipc_poll(phydev);
 	if (ret != IPC_STS_CMD_SUCCESS) {
 		phydev_err(phydev, "AS2xxxx ipc poll command failed %x\n", ret);
-		return IPC_STS_CMD_ERROR;
+		goto out;
 	}
 
 	/* Step 3 */
@@ -457,11 +521,13 @@ static unsigned short aeon_ipc_operation(struct phy_device *phydev, unsigned sho
 			 * and does not represent an IPC communication error.
 			 */
 			phydev_info(phydev, "AS2xxxx eye scan wait ...\n");
-		return IPC_STS_CMD_ERROR;
+		goto out;
 	}
-	aeon_ipc_sync_parity(phydev);
+	aeon_ipc_sync_parity_unlocked(phydev);
 
-	return IPC_STS_CMD_SUCCESS;
+out:
+	mutex_unlock(&priv->ipc_lock);
+	return ret;
 }
 
 /******************************************************************************
@@ -619,7 +685,7 @@ void aeon_ipc_sds_txfir(unsigned char sds_id, unsigned char pre, unsigned char m
 void aeon_sds_pcs_set_cfg(unsigned char pcs_sel, unsigned char sds_spd,
 			  unsigned char op_mode, struct phy_device *phydev)
 {
-	unsigned char data[8], data_size;
+	unsigned char data[8], data_size = 0;
 	unsigned short dbg_cmd = 0;
 
 	data[0] = pcs_sel;
@@ -632,6 +698,9 @@ void aeon_sds_pcs_set_cfg(unsigned char pcs_sel, unsigned char sds_spd,
 	} else if (phy_is_as22xxx(phydev)) {
 		dbg_cmd = CFG_DPC_SDS_SET_CFG;
 		data_size = 2;
+	} else {
+		phydev_err(phydev, "Unknown PHY for sds pcs config\n");
+		return;
 	}
 
 	aeon_ipc_operation(phydev, IPC_DBGCMD_DPC, dbg_cmd, data,
@@ -650,6 +719,9 @@ void aeon_sds_pcs_get_cfg(unsigned char *pcs_sel, unsigned char *sds_spd,
 	} else if (phy_is_as22xxx(phydev)) {
 		dbg_cmd = CFG_DPC_SDS_GET_CFG;
 		recv_size = 2;
+	} else {
+		phydev_err(phydev, "Unknown PHY for sds pcs get\n");
+		return;
 	}
 
 	aeon_ipc_operation(phydev, IPC_DBGCMD_DPC, dbg_cmd, NULL,
@@ -868,7 +940,7 @@ void aeon_ipc_testmode5_gain_idx(unsigned char gain_idx, struct phy_device *phyd
 void aeon_get_ldpc_err(unsigned short *ldpc_err, struct phy_device *phydev)
 {
 	aeon_ipc_operation(phydev, IPC_DBGCMD_NGPHY, DBG_GET_LDPC_ERR, NULL,
-			   0, IPC_DATA_UINT8, ldpc_err, IPC_DATA_UINT32 * 1, IPC_DATA_UINT32);
+			   0, IPC_DATA_UINT8, ldpc_err, IPC_DATA_UINT16 * 1, IPC_DATA_UINT16);
 }
 
 void aeon_get_re_an_cnt(unsigned int *re_an_cnt, struct phy_device *phydev)
@@ -990,7 +1062,7 @@ int aeon_sds_pol_invert_proc(const char *val_string, struct parsed_cmd *cmdinfo,
 
 int aeon_100bt_tm_adj(int adj_add, struct phy_device *phydev)
 {
-	int val, ret;
+	int val;
 	int adj;
 
 	val = aeon_cl45_read(phydev, 2, 0x301);
@@ -1015,7 +1087,29 @@ int aeon_100bt_tm_adj(int adj_add, struct phy_device *phydev)
 
 	adj = (val >> 8) & 0xf;
 
-	return ret;
+	return val;
+}
+
+void aeon_set_gphy_stable_data_mode(unsigned char enable, struct phy_device *phydev)
+{
+	unsigned char data[1] = {0};
+
+	data[0] = enable;
+	aeon_ipc_operation(phydev, IPC_DBGCMD_GPHY, IPC_CMD_STABLE_DATA_MODE, data,
+			   1, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+int aeon_set_gphy_stable_data_mode_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev)
+{
+	if (!strcmp(cmdinfo->cmd, "stable_gphy")) {
+		if (cmdinfo->argc != 1)
+			return -EINVAL;
+		aeon_ipc_sync_parity(phydev);
+		aeon_set_gphy_stable_data_mode(cmdinfo->args[0], phydev);
+	} else {
+		return -EINVAL;
+	}
+	return 0;
 }
 
 /* as22xxx specific api end*/
@@ -1079,7 +1173,7 @@ int aeon_set_rmt_lpbk_proc(const char *val_string, struct parsed_cmd *cmdinfo, s
 	return 0;
 }
 
-void aeon_set_geng_single_spd_lpbk(unsigned char en, struct phy_device *phydev)
+void aeon_set_geng_single_spd_en(unsigned char en, struct phy_device *phydev)
 {
 	unsigned char data[8] = {0};
 
@@ -1095,7 +1189,7 @@ int aeon_set_geng_single_spd_proc(const char *val_string, struct parsed_cmd *cmd
 		if (cmdinfo->argc != 1)
 			return -EINVAL;
 		aeon_ipc_sync_parity(phydev);
-		aeon_set_geng_single_spd_lpbk(cmdinfo->args[0], phydev);
+		aeon_set_geng_single_spd_en(cmdinfo->args[0], phydev);
 	} else {
 		return -EINVAL;
 	}
@@ -1145,9 +1239,21 @@ void aeon_synce_mode_get(unsigned char *mode, struct phy_device *phydev)
 	*mode = cfg[0];
 }
 
+unsigned short aeon_synce_fsm_sts(struct phy_device *phydev)
+{
+	unsigned short sts[8] = {0};
+	unsigned short recv_size = 2;
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_SYNCE, IPC_SYNCE_FSM_STS, NULL,
+			   0, IPC_DATA_UINT8, sts, recv_size, IPC_DATA_UINT16);
+
+	return sts[0];
+}
+
 int aeon_synce_enable_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev)
 {
 	unsigned char recv = 0;
+	unsigned short index = 0;
 
 	if (!strcmp(cmdinfo->cmd, "synce_enable")) {
 		if (cmdinfo->argc != 2)
@@ -1165,7 +1271,35 @@ int aeon_synce_enable_proc(const char *val_string, struct parsed_cmd *cmdinfo, s
 
 		aeon_ipc_sync_parity(phydev);
 		aeon_synce_enable_cfg(cmdinfo->args[0], cmdinfo->args[1], phydev);
-		pr_info("Set synce enable successfully!\n");
+
+		if ((cmdinfo->args[1] == 1) && (cmdinfo->args[0] == 1)) {
+			for (index = 0; index < TRACKING_WAITING_ONE_MINUTE; index++) {
+				if (aeon_synce_fsm_sts(phydev) == 5)  {
+					pr_info("Set synce enable successfully!\n");
+					break;
+				}
+				mdelay(100);
+			}
+		} else if ((cmdinfo->args[1] == 0) && (cmdinfo->args[0] == 1)) {
+			for (index = 0; index < TRACKING_WAITING_ONE_MINUTE; index++) {
+				if (aeon_synce_fsm_sts(phydev) == 1) {
+					pr_info("Disable synce enable successfully!\n");
+					break;
+				}
+				mdelay(100);
+			}
+		} else {
+			for (index = 0; index < TRACKING_WAITING_ONE_MINUTE; index++) {
+				if (aeon_synce_fsm_sts(phydev) == 0) {
+					pr_info("Disable synce enable successfully!\n");
+					break;
+				}
+				mdelay(100);
+			}
+		}
+
+		if (index == TRACKING_WAITING_ONE_MINUTE)
+			pr_info("Disable synce enable fail!\n");
 	} else if (!strcmp(cmdinfo->cmd, "synce_enable_get")) {
 		aeon_ipc_sync_parity(phydev);
 		aeon_synce_enable_get(&recv, phydev);
@@ -1265,6 +1399,258 @@ int aeon_synce_output_clk_proc(const char *val_string, struct parsed_cmd *cmdinf
 
 	return 0;
 }
+
+static void set_pkt_gen_cfg(unsigned char mode, unsigned short val, struct phy_device *phydev)
+{
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x1, mode);
+	aeon_mdio_write_reg(phydev, 0x7E2010, val);
+}
+
+static void aeon_write_dp_reg_en(unsigned char dp_read, unsigned char origin, struct phy_device *phydev)
+{
+	if (dp_read)
+		aeon_cl45_write(phydev, 0x1e, 0x0002, origin | 0x8000);
+	else
+		aeon_cl45_write(phydev, 0x1e, 0x0002, origin);
+}
+
+static void aeon_pkt_clr(unsigned char origin, struct phy_device *phydev)
+{
+	aeon_write_dp_reg_en(1, origin, phydev);
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x901, 1);
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x901, 0);
+	aeon_write_dp_reg_en(0, origin, phydev);
+	aeon_mdio_write_reg_field(phydev, 0x3C0110, 0x1, 1);
+	aeon_mdio_write_reg_field(phydev, 0x3C0110, 0x1, 0);
+}
+
+static void pkt_gen_mem_mode_cfg(struct xgmii_word_t *words, size_t word_count, struct phy_device *phydev,
+				 unsigned char test, unsigned char origin)
+{
+	size_t i = 0;
+	unsigned long txd;
+	unsigned char txc;
+	/* sds_pkt_clr */
+	aeon_pkt_clr(origin, phydev);
+	aeon_write_dp_reg_en(1, origin, phydev);
+
+	set_pkt_gen_cfg(0x1, 0xc000, phydev);
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0xF01, 0);
+	aeon_mdio_write_reg_field(phydev, 0x7E206C, 0x8, word_count - 1);
+
+	for (i = 0; i < word_count; i++) {
+		txd = words[i].txd_word;
+		txc = words[i].txc_mask;
+		/* xgmii_data_u = (txc_mask << 64) | txd_word */
+		aeon_mdio_write_reg(phydev, 0x7E200C, (unsigned short)(((unsigned int)txc << 8) | ((txd >> 56) & 0xFF)));
+		aeon_mdio_write_reg(phydev, 0x7E200A, (unsigned short)((txd >> 40) & 0xFFFF));
+		aeon_mdio_write_reg(phydev, 0x7E2008, (unsigned short)((txd >> 24) & 0xFFFF));
+		aeon_mdio_write_reg(phydev, 0x7E2006, (unsigned short)((txd >> 8)  & 0xFFFF));
+		aeon_mdio_write_reg(phydev, 0x7E200E, (unsigned short)(txd & 0xFF));
+	}
+
+	set_pkt_gen_cfg(0x0, 0x4000, phydev);
+	/* pkt_clk_sel */
+	aeon_mdio_write_reg_field(phydev, 0x421400, 0x602, 3);
+	aeon_mdio_write_reg_field(phydev, 0x7E2004, 0x4, 4);
+
+	/* pkt_gen_avg_ipg */
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x301, 0);
+	aeon_mdio_write_reg(phydev, 0x7E2042, 0); // pkt_len = 0
+	aeon_mdio_write_reg_field(phydev, 0x7E204E, 0x3, 3); // pkt_type = 3
+	aeon_mdio_write_reg_field(phydev, 0x7E2022, 0x8, 0); // ipg = 0
+	aeon_mdio_write_reg(phydev, 0x7E207E, 0); // pkt_num = 0
+	aeon_mdio_write_reg_field(phydev, 0x7E20B4, 0xF01, 0);
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x101, 0);
+	aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x301, 1);
+
+	if (test) {
+		mdelay(200);
+		aeon_mdio_write_reg_field(phydev, 0x7E2020, 0x301, 0);
+		aeon_pkt_clr(origin, phydev);
+	}
+}
+
+static void calc_eth_fcs(const unsigned char *frame_bytes, size_t len, unsigned char out[4])
+{
+	unsigned int crc32_val;
+
+	crc32_val = crc32_le(0xFFFFFFFF, frame_bytes, len) ^ 0xFFFFFFFF;
+
+	/* to_bytes(4, byteorder='little') */
+	out[0] = (unsigned char)(crc32_val & 0xFF);
+	out[1] = (unsigned char)((crc32_val >> 8) & 0xFF);
+	out[2] = (unsigned char)((crc32_val >> 16) & 0xFF);
+	out[3] = (unsigned char)((crc32_val >> 24) & 0xFF);
+}
+
+static void build_xgmii_words(const unsigned char *frame_bytes, size_t frame_len,
+			      size_t idle_bytes,
+			      struct xgmii_word_t **out_words, size_t *out_count)
+{
+	/* 1. no padding */
+	size_t raw_len = 1 /*START*/ + 6 /*PREAMBLE*/ + 1 /*SFD*/
+						+ frame_len + 1 /*TERMINATE*/ + idle_bytes;
+	/* 2. padding */
+	size_t pad = (8 - (raw_len % 8)) % 8;
+	size_t total_len = raw_len + pad;
+	size_t word_count = total_len / 8;
+	size_t idx = 0, temp, lane;
+	unsigned long txd_word = 0;
+	unsigned char txc_mask = 0, byte, ctrl;
+	unsigned char *xgmii_symbols = kmalloc(total_len, GFP_KERNEL);
+	unsigned char *xgmii_ctrl = kmalloc(total_len, GFP_KERNEL);
+	struct xgmii_word_t *words = kmalloc(word_count * sizeof(struct xgmii_word_t), GFP_KERNEL);
+
+	if (!xgmii_symbols || !xgmii_ctrl || !words) {
+		kfree(xgmii_symbols);
+		kfree(xgmii_ctrl);
+		kfree(words);
+		return;
+	}
+
+	xgmii_symbols[idx] = XGMII_START;
+	xgmii_ctrl[idx] = 1;
+	idx++;
+
+	for (temp = 0; temp < 6; temp++) {
+		xgmii_symbols[idx] = XGMII_PREAMBLE;
+		xgmii_ctrl[idx] = 0;
+		idx++;
+	}
+	xgmii_symbols[idx] = XGMII_SFD;
+	xgmii_ctrl[idx] = 0;
+	idx++;
+
+	memcpy(&xgmii_symbols[idx], frame_bytes, frame_len);
+	memset(&xgmii_ctrl[idx], 0, frame_len);
+	idx += frame_len;
+
+	xgmii_symbols[idx] = XGMII_TERMINATE;
+	xgmii_ctrl[idx] = 1;
+	idx++;
+
+	for (temp = 0; temp < idle_bytes; temp++) {
+		xgmii_symbols[idx] = XGMII_IDLE;
+		xgmii_ctrl[idx] = 1;
+		idx++;
+	}
+
+	for (temp = 0; temp < pad; temp++) {
+		xgmii_symbols[idx] = XGMII_IDLE;
+		xgmii_ctrl[idx] = 1;
+		idx++;
+	}
+
+	for (temp = 0; temp < word_count; temp++) {
+		txd_word = 0;
+		txc_mask = 0;
+		for (lane = 0; lane < 8; lane++) {
+			byte = xgmii_symbols[temp * 8 + lane];
+			ctrl = xgmii_ctrl[temp * 8 + lane];
+
+			txd_word |= ((unsigned long)byte) << (lane * 8);
+			txc_mask |= (unsigned char)((ctrl & 0x1) << lane);
+		}
+		words[temp].txd_word = txd_word;
+		words[temp].txc_mask = txc_mask;
+	}
+
+	kfree(xgmii_symbols);
+	kfree(xgmii_ctrl);
+
+	*out_words = words;
+	*out_count = word_count;
+}
+
+void aeon_10Base_Te_test(unsigned char payload_mode, struct phy_device *phydev)
+{
+	int data_len = 1020, i, val;
+	static unsigned char frame_byte[1020], frame_with_fcs[1024];
+	unsigned char fcs[4];
+	struct xgmii_word_t *words = NULL;
+	size_t word_count = 0;
+	unsigned int rand_seed;
+
+	if (payload_mode == 0) {
+		for (i = 0; i < data_len; i++) {
+			rand_seed = get_random_u32();
+			frame_byte[i] = (unsigned char)(rand_seed % 256);
+		}
+	} else if (payload_mode == 0) {
+		memset(frame_byte, 0x0, data_len);
+	}
+	calc_eth_fcs(frame_byte, data_len, fcs);
+	memcpy(frame_with_fcs, frame_byte, 1020);
+	memcpy(frame_with_fcs + data_len, fcs, 4);
+	build_xgmii_words(frame_with_fcs, data_len + 4, 500, &words, &word_count);
+	aeon_mdio_write_reg(phydev, 0x71022, 0x1a5);
+	mdelay(20);
+	val = aeon_cl45_read(phydev, 0x1e, 0x0002);
+	pkt_gen_mem_mode_cfg(words, word_count, phydev, 1, val);
+	pkt_gen_mem_mode_cfg(words, word_count, phydev, 0, val);
+	aeon_cl45_write(phydev, 0x1e, 0x0002, val);
+	kfree(words);
+}
+
+static void aeon_dpc_set_cfg(unsigned char op_mode, struct phy_device *phydev)
+{
+	unsigned char data[8], data_size = 0;
+	unsigned short dbg_cmd = 0;
+
+	data[0] = op_mode;
+
+	if (phy_is_as22xxx(phydev)) {
+		dbg_cmd = CFG_DPC_MODE_CFG;
+		data_size = 1;
+	} else {
+		phydev_err(phydev, "Unknown PHY for op_mode config\n");
+		return;
+	}
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_DPC, dbg_cmd, data,
+			   data_size, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+static void aeon_start_stop_dpc_fsm(unsigned short enable, struct phy_device *phydev)
+{
+	unsigned short data[8], reg_num = 2;
+
+	data[0] = CFG_DPC_FSM_START;
+	data[1] = enable;
+
+	aeon_ipc_cfg_param_direct(reg_num, data, phydev);
+}
+
+int aeon_10Base_Te_test_proc(const char *val_string, struct parsed_cmd *cmdinfo, struct phy_device *phydev)
+{
+	if (!strcmp(cmdinfo->cmd, "10MTest")) {
+		if (cmdinfo->argc != 1)
+			return -EINVAL;
+
+		if (cmdinfo->args[0] < 0 || cmdinfo->args[0] > 1) {
+			pr_info("Mode is from 0 to 1!\n");
+			return -EINVAL;
+		}
+		aeon_dpc_set_cfg(2, phydev);
+		aeon_sds_pcs_set_cfg(0, 3, 2, phydev);
+		aeon_start_stop_dpc_fsm(0, phydev);
+		mdelay(20);
+		aeon_start_stop_dpc_fsm(1, phydev);
+		aeon_set_man_mdi(phydev);
+		aeon_cu_an_set_top_spd(MDI_CFG_SPD_T10, phydev);
+		aeon_cu_an_enable(0, phydev);
+		aeon_mdio_write_reg_field(phydev, 0xFFFE0, 0xA01, 1);
+		msleep(200);
+		aeon_10Base_Te_test(cmdinfo->args[0], phydev);
+		pr_info("Set 10Base Te test successfully!\n");
+	} else {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 #ifdef DUAL_FLASH
 static void aeon_ipc_send_bulk_write(unsigned int mem_addr, unsigned int size,
 									struct phy_device *phydev)
@@ -1388,6 +1774,11 @@ void aeon_ipc_erase_flash(unsigned int flash_addr, unsigned int size,
 	unsigned short cfg[5] = { 0 };
 	struct device *dev = phydev_dev(phydev);
 
+	if (!size || flash_addr >= FLASH_CHIP_SIZE || size > FLASH_CHIP_SIZE - flash_addr) {
+		phydev_err(phydev, "invalid flash range: addr=0x%x size=0x%x\n", flash_addr, size);
+		return;
+	}
+
 	if ((flash_addr + size) >= FLASH_CHIP_SIZE)
 		size = FLASH_CHIP_SIZE - flash_addr - 1;
 
@@ -1405,16 +1796,18 @@ void aeon_ipc_erase_flash(unsigned int flash_addr, unsigned int size,
 	}
 }
 
-void aeon_update_flash(const char *firmware, unsigned int flash_start,
-		       struct phy_device *phydev)
+int aeon_update_flash(const char *firmware, unsigned int flash_start,
+		      struct phy_device *phydev)
 {
-	int sector_ofst, total, ret, data_ofst;
-	unsigned char buf[FLASH_SECTOR_SIZE] = { 0 };
-	unsigned short *wdata = (unsigned short *)buf;
-	unsigned int temp_mem_addr = 0x33e000, flash_addr, image_size;
+	int sector_ofst, ret;
+	unsigned char *buf = NULL;
+	unsigned short *wdata;
+	unsigned int image_size, program_size;
+	unsigned int temp_mem_addr = 0x33e000, flash_addr;
 	unsigned short crc, dlen;
-	const struct firmware *fw;
+	const struct firmware *fw = NULL;
 	struct device *dev = phydev_dev(phydev);
+	size_t total, data_ofst, copy_sz;
 
 	aeon_ipc_set_fsm_mode(CFG_FSM_NGPHY, 0, phydev);
 	aeon_ipc_set_fsm_mode(CFG_FSM_GPHY, 0, phydev);
@@ -1424,31 +1817,57 @@ void aeon_update_flash(const char *firmware, unsigned int flash_start,
 
 	ret = request_firmware_direct(&fw, firmware, dev);
 	if (ret < 0) {
-		dev_err(dev, "failed to load flash bin %s, ret: %d\n", firmware,
-			ret);
-		return;
+		dev_err(dev, "failed to load flash bin %s, ret: %d\n", firmware, ret);
+		return ret;
 	}
 	crc = ~crc32(~0, fw->data, fw->size);
 	dev_info(dev, "%s: crc32=0x%x\n", firmware, crc);
-	/* pad length so that fsm won't stuck at read back */
-	image_size = (fw->size + 3) & 0xFFFFFFFC;
+
+	if (!fw->size || flash_start >= FLASH_CHIP_SIZE || fw->size > FLASH_CHIP_SIZE - flash_start) {
+		phydev_err(phydev, "firmware does not fit flash: start=0x%x size=%zu\n", flash_start, fw->size);
+		ret = -EFBIG;
+		goto out_release;
+	}
+
+	image_size = ALIGN((unsigned int)fw->size, 4);
+	program_size = ALIGN(image_size, FLASH_SECTOR_SIZE);
+
+	/*
+	 * The last iteration still writes a full FLASH_SECTOR_SIZE,
+	 * so check program_size instead of only image_size.
+	 */
+	if (program_size > FLASH_CHIP_SIZE - flash_start) {
+		phydev_err(phydev, "sector-aligned image exceeds flash: 0x%x bytes\n", program_size);
+		ret = -EFBIG;
+		goto out_release;
+	}
+
+	buf = kzalloc(FLASH_SECTOR_SIZE, GFP_KERNEL);
+	if (!buf) {
+		ret = -ENOMEM;
+		goto out_release;
+	}
+	wdata = (unsigned short *)buf;
 
 	/* erase first */
 	sector_ofst = 0;
-	aeon_ipc_erase_flash(flash_start, image_size, ERASE_MODE_BLOCK, phydev);
+	aeon_ipc_erase_flash(flash_start, program_size, ERASE_MODE_BLOCK, phydev);
 
 	while ((sector_ofst << 12) < image_size) {
 		flash_addr = flash_start + FLASH_SECTOR_SIZE * sector_ofst;
 		dlen = 0;
-		total = (image_size - (sector_ofst << 12)) >> 1;
-		data_ofst = sector_ofst * FLASH_SECTOR_SIZE;
-		memcpy(buf, fw->data + data_ofst, FLASH_SECTOR_SIZE);
 
-		if (total > (FLASH_SECTOR_SIZE >> 1))
-			total = (FLASH_SECTOR_SIZE >> 1);
+		data_ofst = (size_t)sector_ofst * FLASH_SECTOR_SIZE;
+		memset(buf, 0, FLASH_SECTOR_SIZE);
+		if (data_ofst < fw->size) {
+			copy_sz = min_t(size_t, fw->size - data_ofst, FLASH_SECTOR_SIZE);
+			memcpy(buf, fw->data + data_ofst, copy_sz);
+		}
+		total = min_t(size_t, (image_size - data_ofst) / sizeof(*wdata),
+			FLASH_SECTOR_SIZE / sizeof(*wdata));
 
 		dev_info(dev, "sector_ofst : %u", sector_ofst);
-		dev_info(dev, "  data_ofst : 0x%x\n", data_ofst);
+		dev_info(dev, "  data_ofst : 0x%zx\n", data_ofst);
 		dev_info(dev, "flash_addr : 0x%x\n", flash_addr);
 
 		dev_info(dev, "Origin params : %u  %u  %u  %u  %u  %u  %u  %u\n",
@@ -1475,7 +1894,11 @@ void aeon_update_flash(const char *firmware, unsigned int flash_start,
 		aeon_ipc_write_flash(flash_addr, temp_mem_addr,
 				     FLASH_SECTOR_SIZE, phydev);
 	}
+
+	kfree(buf);
+out_release:
 	release_firmware(fw);
+	return ret;
 }
 
 void aeon_burn_image(unsigned char include_bootloader,
@@ -1514,7 +1937,7 @@ void aeon_burn_image(unsigned char include_bootloader,
 }
 #endif
 
-void aeon_ipc_sync_parity(struct phy_device *phydev)
+static void aeon_ipc_sync_parity_unlocked(struct phy_device *phydev)
 {
 	unsigned long noop_to = 20;
 	struct timespec64 t1, t2;
@@ -1524,12 +1947,12 @@ void aeon_ipc_sync_parity(struct phy_device *phydev)
 	struct device *dev = phydev_dev(phydev);
 
 	/* Send first noop, no need to wait reply */
-	aeon_ipc_build_cmd(&cmd, IPC_CMD_NOOP, 0);
+	aeon_ipc_build_cmd(phydev, &cmd, IPC_CMD_NOOP, 0);
 	aeon_send_ipc_cmd(phydev, cmd);
 	mdelay(noop_to);
 
 	/* Send second noop, expect the correct parity to return */
-	aeon_ipc_build_cmd(&cmd, IPC_CMD_NOOP, 0);
+	aeon_ipc_build_cmd(phydev, &cmd, IPC_CMD_NOOP, 0);
 	aeon_send_ipc_cmd(phydev, cmd);
 	par = 0;
 	ktime_get_real_ts64(&t1);
@@ -1537,7 +1960,7 @@ void aeon_ipc_sync_parity(struct phy_device *phydev)
 		mdelay(10);
 		sts = aeon_get_ipc_status(phydev);
 		aeon_ipc_parse_sts(sts, &status, &opcode, &size, &ret_par);
-		par = (get_par() != ret_par);
+		par = (get_par(phydev) != ret_par);
 
 		/* Check timeout */
 		ktime_get_real_ts64(&t2);
@@ -1551,6 +1974,18 @@ void aeon_ipc_sync_parity(struct phy_device *phydev)
 		dev_err(dev, "IPC sync failure: NOOP 3, sts: %x\n",
 			aeon_get_ipc_status(phydev));
 	}
+}
+
+void aeon_ipc_sync_parity(struct phy_device *phydev)
+{
+	struct as2xxxx_priv *priv = phydev->priv;
+
+	if (!priv)
+		return;
+
+	mutex_lock(&priv->ipc_lock);
+	aeon_ipc_sync_parity_unlocked(phydev);
+	mutex_unlock(&priv->ipc_lock);
 }
 
 void aeon_ipc_get_fw_version(char *version, struct phy_device *phydev)
@@ -1712,9 +2147,17 @@ void aeon_ipc_eye_scan(unsigned char sds_id, unsigned char grp,
 {
 	unsigned char data[8], data_size;
 
-	data[0] = sds_id;
-	data[1] = grp;
-	data_size = 2;
+	if (phy_is_as21xxx(phydev)) {
+		data[0] = sds_id;
+		data[1] = grp;
+		data_size = 2;
+	} else if (phy_is_as22xxx(phydev)) {
+		data[0] = grp;
+		data_size = 1;
+	} else {
+		phydev_err(phydev, "Unknown PHY for eye scan\n");
+		return;
+	}
 
 	aeon_ipc_operation(phydev, IPC_DBGCMD_SDS, CFG_SDS_EYE_SCAN, data,
 			   data_size, IPC_DATA_UINT8, revc_buf,
@@ -1745,6 +2188,11 @@ int aeon_ipc_read_log(unsigned short size,
 {
 	unsigned short data[8], reg_num = 2;
 	unsigned short ret_size, status;
+	unsigned short word_cnt;
+	unsigned short tmp_buf[IPC_PAYLOAD_WORDS];
+
+	if (!buf || size == 0 || size > IPC_PAYLOAD_SIZE)
+		return -EINVAL;
 
 	data[0] = CFG_LOG_READ;
 	data[1] = size;
@@ -1756,7 +2204,13 @@ int aeon_ipc_read_log(unsigned short size,
 		return -EFAULT;
 	}
 
-	aeon_receive_ipc_data(phydev, size, (unsigned short *)(buf + pos));
+	word_cnt = DIV_ROUND_UP(size, 2);
+	/* hardware upper limit is 8 words */
+	if (word_cnt > IPC_PAYLOAD_WORDS)
+		word_cnt = IPC_PAYLOAD_WORDS;
+	aeon_receive_ipc_data(phydev, word_cnt, tmp_buf);
+	/* copy exact requested byte count */
+	memcpy(buf + pos, tmp_buf, size);
 
 	return 0;
 }
@@ -1853,6 +2307,8 @@ int aeon_read_status(struct phy_device *phydev)
 		default:
 			break;
 		}
+	} else {
+		phydev->link = 0;
 	}
 
 	return ret;
@@ -2188,7 +2644,7 @@ void aeon_ipc_cable_diag(unsigned short sub_cmd, unsigned short *data_rcv, unsig
 			 struct phy_device *phydev)
 {
 	unsigned short data[8], data_size = 0, data_num = 0;
-	unsigned short ipc_cmd_cable_diag_get, ipc_cmd_cable_diag_set;
+	unsigned short ipc_cmd_cable_diag_get = 0, ipc_cmd_cable_diag_set = 0;
 
 	data[0] = mode;
 
@@ -2198,6 +2654,9 @@ void aeon_ipc_cable_diag(unsigned short sub_cmd, unsigned short *data_rcv, unsig
 	} else if (phy_is_as22xxx(phydev)) {
 		ipc_cmd_cable_diag_get = IPC_CMD_CABLE_DIAG_GET_AS22XXX;
 		ipc_cmd_cable_diag_set = IPC_CMD_CABLE_DIAG_SET_AS22XXX;
+	} else {
+		phydev_err(phydev, "Unknown PHY for cable diag\n");
+		return;
 	}
 
 	if (sub_cmd == IPC_CMD_CABLE_DIAG_CHAN_LEN ||
@@ -2229,16 +2688,69 @@ void aeon_parallel_det(unsigned char enable, struct phy_device *phydev)
 void aeon_sds_restart(unsigned char sds_id, struct phy_device *phydev)
 {
 	unsigned char data[8], data_size;
-	unsigned short cfg_sds_rst;
+	unsigned short cfg_sds_rst = 0;
 
 	if (phy_is_as21xxx(phydev))
 		cfg_sds_rst = CFG_SDS_RST_AS21XXX;
 	else if (phy_is_as22xxx(phydev))
 		cfg_sds_rst = CFG_SDS_RST_AS22XXX;
+	else
+		return;
 
 	data[0] = sds_id;
 	data_size = 1;
 
 	aeon_ipc_operation(phydev, IPC_DBGCMD_SDS, cfg_sds_rst, data,
 			   data_size, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+void aeon_ptp_enable(unsigned char enable, struct phy_device *phydev)
+{
+	unsigned char data[8], data_size;
+
+	data[0] = enable;
+	data_size = 1;
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_PTP, CFG_PTP_ENABLE, data,
+			   data_size, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+void aeon_ptp_ms(unsigned char ms, struct phy_device *phydev)
+{
+	unsigned char data[8], data_size;
+
+	data[0] = ms;
+	data_size = 1;
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_PTP, CFG_PTP_MODE, data,
+			   data_size, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+unsigned short aeon_ptp_fsm_sts(struct phy_device *phydev)
+{
+	unsigned short sts[8] = {0};
+	unsigned short recv_size = 2;
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_PTP, GET_PTP_FSM_STS, NULL,
+			   0, IPC_DATA_UINT8, sts, recv_size, IPC_DATA_UINT16);
+
+	return sts[0];
+}
+
+void aeon_set_sds_wait_eth(unsigned char sds_wait_eth, struct phy_device *phydev)
+{
+	unsigned char cfg[16] = {0};
+
+	cfg[0] = sds_wait_eth;
+	aeon_ipc_operation(phydev, IPC_DBGCMD_DPC, CFG_SDS_WAIT_ETH, cfg,
+			   1, IPC_DATA_UINT8, NULL, 0, IPC_DATA_UINT8);
+}
+
+void aeon_get_sds_wait_eth(unsigned char *sds_wait_eth, struct phy_device *phydev)
+{
+	unsigned char cfg[16] = {0};
+
+	aeon_ipc_operation(phydev, IPC_DBGCMD_DPC, GET_SDS_WAIT_ETH, NULL,
+			   0, IPC_DATA_UINT8, cfg, 1, IPC_DATA_UINT8);
+	*sds_wait_eth = cfg[0];
 }
