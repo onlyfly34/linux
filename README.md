@@ -81,7 +81,7 @@ Grey: upstream. Blue: branches in this repo (dashed = planned). Bold: imported f
 | `nuvoton-3.10-pdu` | `nuvoton-3.10` | PE4102AJ: defconfig (cramfs root on SPI-NOR), 14-partition flash map, external watchdog feed |
 | `nuvoton-5.10` | v5.10.140 | Nuvoton's NUC970 BSP for 5.10, as published. Mirror |
 | `nuvoton-5.10-pdu` | `nuvoton-5.10` | PE4102AJ: device tree, defconfig, external watchdog feed |
-| `5.10-for-Nuvoton` | `linux-5.10.y` (5.10.272) | Nuvoton's 5.10 BSP replayed as commits, the PE4102AJ board, fixes for newer stable and gcc |
+| `5.10-for-Nuvoton` | `linux-5.10.y` (5.10.272) | Nuvoton's 5.10 BSP commits replayed as-is (not rewritten), the PE4102AJ board, fixes for newer stable and gcc. Kept as a bridge: 5.10 is EOL in 2026-12, the upstream-style work goes into `6.18-for-Nuvoton` |
 | `6.18-for-Nuvoton` | `linux-6.18.y` (6.18.62) | NUC970 rewritten as upstream-style drivers (clk, irq, timer, UART, GPIO, SPI, EMAC, USB, RTC, crypto, DMA, watchdog), PE4102AJ device tree and defconfig. PE8108 next |
 | `filogic-5.4` | `linux-5.4.y` | OpenWrt 21.02 generic and mediatek patches + mtk-openwrt-feeds 21.02, one commit per patch. Planned |
 | `filogic-5.10` | `linux-5.10.y` | `filogic-5.4` forward-ported; MediaTek has no 5.10 release. Planned |
