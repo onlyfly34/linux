@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * ATEN PE8108 8-outlet eco PDU (Nuvoton NUC970 family, 64 MiB DDR)
+ *
+ * Same SPI-NOR layout as the PE4102 (Macronix MX25L25635E, 32 MiB, the
+ * vendor's 14-partition dual-bank map), console on UART0 (PE0/PE1).
+ * From the vendor 3.10.108 kernel and the model 74 property.xml:
+ *  - UART7 (PI1/PI2): ADE7566 metering, /dev/ttyS7, 9600 baud
+ *  - UART5 (PB0/PB1): sensor port, /dev/ttyS5
+ *  - UART4 (PI9/PI10), UART6 (PG11/PG12): enabled as on the vendor kernel
+ *  - SPI1 (PB12..PB15): STM32 front-panel/LCD controller, /dev/spidev1.0
+ *  - external watchdog WDI on PI15 and buzzer on PG9 (active high), both
+ *    handled in arch/arm/mach-nuc970 (not through gpiolib, so userland can
+ *    export the buzzer, GPIO 201)
+ *  - GPIOs exported by the vendor userland (legacy numbers): 35 (PB3),
+ *    96-99 (PD0-PD3), 102/103 (PD6/PD7), 201 (PG9), 206 (PG14),
+ *    231 (PH7, reset button, also read by U-Boot), 261/262 (PI5/PI6).
+ *    None of them may be claimed by a pin group here.
+ * Not yet supported: I2C0 (PG0/PG1; lm75, meter_mgr, sensor_mgr use
+ * /dev/i2c-0) needs a NUC970 I2C driver.
+ *
+ * U-Boot 2013.04 boots a uImage with ATAGs; the kernel appends this DTB and
+ * merges U-Boot's bootargs (root= follows the selected bank) after the
+ * bootargs below (CONFIG_ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEND).
+ */
+
+/dts-v1/;
+
+/* the BSP keeps the first page away from the kernel */
+/memreserve/ 0x00000000 0x00001000;
+
+#include "nuvoton-nuc970.dtsi"
+
+/ {
+	model = "ATEN PE8108 (NUC970)";
+	compatible = "aten,pe8108", "nuvoton,nuc970";
+
+	aliases {
+		serial0 = &uart0;
+		serial4 = &uart4;
+		serial5 = &uart5;
+		serial6 = &uart6;
+		serial7 = &uart7;
+		ethernet0 = &emac0;
+		spi0 = &spi0;
+		spi1 = &spi1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "console=ttyS0,115200n8 earlycon";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x04000000>;
+	};
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart0>;
+	status = "okay";
+};
+
+&uart4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart4_pi>;
+	status = "okay";
+};
+
+/* sensor port (/dev/ttyS5) */
+&uart5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart5>;
+	status = "okay";
+};
+
+&uart6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart6_pg>;
+	status = "okay";
+};
+
+/* ADE7566 metering (/dev/ttyS7) */
+&uart7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_uart7_pi>;
+	status = "okay";
+};
+
+&gpio {
+	status = "okay";
+};
+
+/*
+ * Retune APLL to 96 MHz and feed the 48 MHz USB engine clock from it, as the
+ * vendor kernel's USB host driver did (the system clock runs from UPLL).
+ */
+&clk {
+	assigned-clocks = <&clk NUC970_CLK_APLL>,
+			  <&clk NUC970_CLK_USB_APLLDIV>,
+			  <&clk NUC970_CLK_USB_ECLK_MUX>,
+			  <&clk NUC970_CLK_USB_ECLK>;
+	assigned-clock-parents = <0>, <0>, <&clk NUC970_CLK_USB_APLLDIV>, <0>;
+	assigned-clock-rates = <96000000>, <96000000>, <0>, <48000000>;
+};
+
+&rtc {
+	status = "okay";
+};
+
+&gdma {
+	status = "okay";
+};
+
+&crypto {
+	status = "okay";
+};
+
+/* MTP key store status for libmtp_api.so (read-only, see nuc970-mtp.c) */
+&mtp {
+	status = "okay";
+};
+
+/* USB host as on the vendor kernel, which muxes no port-power pins here */
+&ehci {
+	status = "okay";
+};
+
+&ohci {
+	status = "okay";
+};
+
+/*
+ * ETIMERs as /dev/etimer0..3 for the vendor userland (rcS starts
+ * bin/etimer, monitord's software watchdog ioctls go to etimer3). The vendor
+ * kernel fed the WDI from an etimer0 interrupt; here a kernel timer does it.
+ * No capture pins: PE8108 has no zero-cross input and PB3 is a userland GPIO.
+ */
+&etimer0 {
+	status = "okay";
+};
+
+&etimer1 {
+	status = "okay";
+};
+
+&etimer2 {
+	status = "okay";
+};
+
+&etimer3 {
+	status = "okay";
+};
+
+&emac0 {
+	phy-mode = "rmii";
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <18750000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <4>;
+		/*
+		 * The boot ROM reads with 3-byte addresses after a soft reset;
+		 * leave 4-byte mode on shutdown if it was forced.
+		 */
+		broken-flash-reset;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x00000000 0x00080000>;
+			};
+			partition@80000 {
+				label = "factory";
+				reg = <0x00080000 0x00080000>;
+			};
+			partition@100000 {
+				label = "kernel";
+				reg = <0x00100000 0x00280000>;
+			};
+			partition@380000 {
+				label = "rootfs";
+				reg = <0x00380000 0x00900000>;
+			};
+			partition@c80000 {
+				label = "kernel redund";
+				reg = <0x00c80000 0x00280000>;
+			};
+			partition@f00000 {
+				label = "rootfs redund";
+				reg = <0x00f00000 0x00900000>;
+			};
+			partition@1800000 {
+				label = "kernel default";
+				reg = <0x01800000 0x00200000>;
+			};
+			partition@1a00000 {
+				label = "rootfs default";
+				reg = <0x01a00000 0x00300000>;
+			};
+			partition@1d00000 {
+				label = "config1";
+				reg = <0x01d00000 0x00080000>;
+			};
+			partition@1d80000 {
+				label = "config2";
+				reg = <0x01d80000 0x00080000>;
+			};
+			partition@1e00000 {
+				label = "data1";
+				reg = <0x01e00000 0x00080000>;
+			};
+			partition@1e80000 {
+				label = "data2";
+				reg = <0x01e80000 0x00080000>;
+			};
+			partition@1f00000 {
+				label = "event1";
+				reg = <0x01f00000 0x00080000>;
+			};
+			partition@1f80000 {
+				label = "event2";
+				reg = <0x01f80000 0x00080000>;
+			};
+		};
+	};
+};
+
+/* STM32 front-panel/LCD controller (/dev/spidev1.0, panel_8208) */
+&spi1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_spi1_pb>;
+	status = "okay";
+
+	lcm@0 {
+		compatible = "aten,pe8108-lcm";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+	};
+};
+
+&wdt {
+	status = "okay";
+};
