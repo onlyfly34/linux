@@ -13,12 +13,23 @@ menuconfig ARCH_NUC970
 	  ARM926EJ-S based SoCs, as used in the ATEN PE4102 PDU.
 
 config NUC970_DECOMP_WDI
-	bool "Feed the PE4102 external watchdog during kernel decompression"
+	bool "Feed an ATEN PDU external watchdog during kernel decompression"
 	depends on ARCH_NUC970
 	help
-	  The ATEN PE4102 has an external watchdog fed by toggling PB12.
+	  The ATEN PDUs have an external watchdog fed by toggling a GPIO.
 	  An LZMA or XZ decompression of the zImage takes longer than its
-	  timeout, so toggle PB12 from the decompressor's progress hook
+	  timeout, so toggle that pin from the decompressor's progress hook
 	  (arch/arm/boot/compressed/nuc970-decomp-wdi.h). Board specific:
-	  it writes GPIOB DATAOUT at its physical address. Say N for other
-	  NUC970 boards.
+	  it writes the port's DATAOUT at its physical address. Say N for
+	  other NUC970 boards.
+
+config NUC970_DECOMP_WDI_GPIO
+	int "Watchdog input pin (legacy GPIO number: port * 32 + pin)"
+	depends on NUC970_DECOMP_WDI
+	range 0 319
+	default 44
+	help
+	  44 = PB12 (ATEN PE4102), 271 = PI15 (ATEN PE8108). It must match
+	  the board's entry in arch/arm/mach-nuc970/nuc970.c, which takes
+	  over after decompression; a mismatch shows up as a reset while
+	  the kernel decompresses.
