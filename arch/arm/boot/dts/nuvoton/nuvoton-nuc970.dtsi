@@ -65,6 +65,31 @@
 				pinctrl-single,bits = <0x34 0x00099000 0x000ff000>;
 			};
 
+			pinctrl_uart4_pi: uart4-pi-pins {
+				/* PI9 TX, PI10 RX */
+				pinctrl-single,bits = <0x44 0x00000990 0x00000ff0>;
+			};
+
+			pinctrl_uart5: uart5-pins {
+				/* PB0 TX, PB1 RX */
+				pinctrl-single,bits = <0x08 0x00000099 0x000000ff>;
+			};
+
+			pinctrl_uart7_pi: uart7-pi-pins {
+				/* PI1 TX, PI2 RX */
+				pinctrl-single,bits = <0x40 0x00000990 0x00000ff0>;
+			};
+
+			pinctrl_i2c0: i2c0-pins {
+				/* PG0 SCL, PG1 SDA */
+				pinctrl-single,bits = <0x30 0x00000088 0x000000ff>;
+			};
+
+			pinctrl_spi1_pb: spi1-pb-pins {
+				/* PB12 SS0, PB13 CLK, PB14 DO, PB15 DI */
+				pinctrl-single,bits = <0x0c 0xbbbb0000 0xffff0000>;
+			};
+
 			pinctrl_spi0: spi0-pins {
 				/* PB6 SS0, PB7 CLK, PB8 DO, PB9 DI, PB10/PB11 IO2/IO3 */
 				pinctrl-single,bits = <0x08 0xbb000000 0xff000000
@@ -375,6 +400,16 @@
 			clocks = <&clk NUC970_CLK_SPI0>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&pinctrl_spi0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi1: spi@b8006300 {
+			compatible = "nuvoton,nuc970-spi";
+			reg = <0xb8006300 0x100>;
+			interrupts = <52 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk NUC970_CLK_SPI1>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
