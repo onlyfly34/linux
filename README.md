@@ -4,6 +4,68 @@ Kernel trees for the boards I work on: ATEN PDUs on Nuvoton NUC970/NUC977, and
 MediaTek Filogic (MT7988) boards running Synology DSM. Each board family lives on
 its own branches; this `main` branch only holds this README and the mirror sync job.
 
+## Where each branch comes from
+
+Thick arrow: mirror, fast-forwarded daily by the sync job. Thin arrow: the branch
+is based on (rebased onto) that branch. Dotted arrow: changes are taken from there
+and rewritten in upstream style; it is not a git parent. Dashed box: planned.
+
+### Nuvoton NUC970 (ATEN PDUs)
+
+```mermaid
+flowchart LR
+  classDef src fill:#f1f3f4,stroke:#5f6368,color:#202124
+  classDef mirror fill:#e8f0fe,stroke:#1a73e8,color:#202124
+  classDef work fill:#e6f4ea,stroke:#188038,color:#202124
+  classDef vendorP fill:#fef7e0,stroke:#e37400,color:#202124,stroke-dasharray:5 4
+  classDef workP fill:#e6f4ea,stroke:#188038,color:#202124,stroke-dasharray:5 4
+
+  NV(["OpenNuvoton"]):::src
+  KO(["kernel.org stable"]):::src
+
+  NV ==> n310["nuvoton-3.10"]:::mirror --> n310p["nuvoton-3.10-pdu<br/>PE4102AJ, PE8108"]:::work
+  NV ==> n510["nuvoton-5.10"]:::mirror --> n510p["nuvoton-5.10-pdu<br/>PE4102AJ"]:::work
+
+  KO ==> s510["linux-5.10.y"]:::mirror --> c510["5.10-for-Nuvoton<br/>PE4102AJ"]:::work
+  KO ==> s618["linux-6.18.y"]:::mirror --> c618["6.18-for-Nuvoton<br/>PE4102AJ, PE8108"]:::work
+  n510 -. changes .-> c510
+```
+
+### MediaTek Filogic (MT7988, Synology DSM)
+
+`filogic-X` = `linux-X.y` + MediaTek's patch sets (OpenWrt generic and mediatek
+patches + mtk-openwrt-feeds). `filogic-5.10` has no MediaTek release and is
+ported from `filogic-5.4`.
+
+```mermaid
+flowchart LR
+  classDef src fill:#f1f3f4,stroke:#5f6368,color:#202124
+  classDef mirror fill:#e8f0fe,stroke:#1a73e8,color:#202124
+  classDef work fill:#e6f4ea,stroke:#188038,color:#202124
+  classDef vendorP fill:#fef7e0,stroke:#e37400,color:#202124,stroke-dasharray:5 4
+  classDef workP fill:#e6f4ea,stroke:#188038,color:#202124,stroke-dasharray:5 4
+
+  KO(["kernel.org stable"]):::src
+
+  KO ==> s54["linux-5.4.y"]:::mirror --> f54["filogic-5.4"]:::vendorP
+  KO ==> s510["linux-5.10.y"]:::mirror
+  KO ==> s612["linux-6.12.y"]:::mirror
+  KO ==> s618["linux-6.18.y"]:::mirror
+
+  s510 --> f510["filogic-5.10"]:::vendorP
+  s510 --> c510["5.10-for-filogic"]:::workP --> d510["5.10-for-dsm-on-filogic"]:::workP
+  f510 -. changes .-> c510
+  f54 -. ported .-> f510
+
+  s612 --> f612["filogic-6.12"]:::vendorP
+  s612 --> c612["6.12-for-filogic"]:::workP --> d612["6.12-for-dsm-on-filogic"]:::workP
+  f612 -. changes .-> c612
+
+  s618 --> f618["filogic-6.18"]:::vendorP
+  s618 --> c618["6.18-for-filogic"]:::workP --> d618["6.18-for-dsm-on-filogic"]:::workP
+  f618 -. changes .-> c618
+```
+
 ## Branch layers
 
 | Layer | What it is | Branches |
