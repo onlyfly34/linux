@@ -68,6 +68,7 @@
 #define  FSR_PEF	BIT(4)
 #define  FSR_FEF	BIT(5)
 #define  FSR_BIF	BIT(6)
+#define  FSR_RX_POINTER	(0x3f << 8)
 #define  FSR_RX_EMPTY	BIT(14)
 #define  FSR_TX_EMPTY	BIT(22)
 #define  FSR_TX_FULL	BIT(23)
@@ -95,6 +96,7 @@ struct nuc970_uart {
 	struct uart_port port;
 	struct clk *pclk;
 	struct clk *eclk;
+	unsigned int rx_pending;	/* bytes inserted since the last push */
 };
 
 static struct nuc970_uart nuc970_uart_ports[UART_NR];
@@ -231,14 +233,39 @@ static void nuc970_break_ctl(struct uart_port *port, int break_state)
 	uart_port_unlock_irqrestore(port, flags);
 }
 
-static void nuc970_rx_chars(struct uart_port *port)
+/*
+ * Hand received bytes to the tty layer once the line goes idle, as the
+ * BSP does: on a plain FIFO-threshold (RDA) interrupt, leave the last byte
+ * in the FIFO and push nothing, so the RX timeout interrupt fires at the
+ * end of the burst and the whole message reaches userland in one piece
+ * (or push once ~1 KiB has piled up). Vendor userland depends on this: the
+ * ATEN PE8108 metering tools read their 11-byte replies from a
+ * non-blocking fd after select() and take the first read() as the whole
+ * reply; pushing every 4 bytes gives them half a reply, which breaks the
+ * dsPIC33 firmware upgrade (the MCU is left in its boot loader).
+ */
+#define NUC970_RX_PUSH_LIMIT	1024
+
+static void nuc970_rx_chars(struct uart_port *port, u32 isr)
 {
+	struct nuc970_uart *up = container_of(port, struct nuc970_uart, port);
 	unsigned int max = 256;
+	bool more = false;
 	u32 fsr;
 	u8 ch, flag;
 
-	while (!((fsr = nuc970_read(port, REG_FSR)) & FSR_RX_EMPTY) && max--) {
+	while (!((fsr = nuc970_read(port, REG_FSR)) & FSR_RX_EMPTY)) {
+		if (!max--) {
+			more = true;	/* budget used up with bytes left */
+			break;
+		}
+		if (!(isr & ISR_TOUT) &&
+		    ((fsr & FSR_RX_POINTER) >> 8) == 1 &&
+		    up->rx_pending < NUC970_RX_PUSH_LIMIT)
+			return;	/* keep it: the RX timeout will follow */
+
 		flag = TTY_NORMAL;
+		up->rx_pending++;
 		port->icount.rx++;
 
 		if (unlikely(fsr & FSR_ERR)) {
@@ -272,7 +299,10 @@ static void nuc970_rx_chars(struct uart_port *port)
 		uart_insert_char(port, fsr, FSR_RX_OVER, ch, flag);
 	}
 
-	tty_flip_buffer_push(&port->state->port);
+	if ((isr & ISR_TOUT) || more || up->rx_pending >= NUC970_RX_PUSH_LIMIT) {
+		tty_flip_buffer_push(&port->state->port);
+		up->rx_pending = 0;
+	}
 }
 
 static irqreturn_t nuc970_uart_irq(int irq, void *dev_id)
@@ -285,7 +315,7 @@ static irqreturn_t nuc970_uart_irq(int irq, void *dev_id)
 		return IRQ_NONE;
 
 	if (isr & (ISR_RDA | ISR_TOUT))
-		nuc970_rx_chars(port);
+		nuc970_rx_chars(port, isr);
 
 	if ((isr & ISR_THRE_INT) && (ier & IER_THRE)) {
 		uart_port_lock(port);
