@@ -118,6 +118,43 @@ int mtk_phy_write_page(struct phy_device *phydev, int page)
 }
 EXPORT_SYMBOL_GPL(mtk_phy_write_page);
 
+irqreturn_t mtk_phy_handle_interrupt(struct phy_device *phydev)
+{
+	int irq_status;
+
+	/* Read interrupt status register to clear interrupt */
+	irq_status = phy_read(phydev, 0x1a);
+	if (irq_status < 0) {
+		phy_error(phydev);
+		return IRQ_NONE;
+	}
+
+	if (irq_status == 0)
+		return IRQ_NONE;
+
+	phy_trigger_machine(phydev);
+
+	return IRQ_HANDLED;
+}
+EXPORT_SYMBOL_GPL(mtk_phy_handle_interrupt);
+
+int mtk_phy_config_intr(struct phy_device *phydev)
+{
+	int ret = 0;
+
+	if (phydev->interrupts == PHY_INTERRUPT_ENABLED) {
+		phy_write(phydev, MTK_PHY_IRQ_MASK, MDINT_MASK | LINK_STATUS_MASK);
+		/* Clear pending interrupts */
+		ret = phy_read(phydev, MTK_PHY_IRQ_STATUS);
+	} else {
+		/* Disable PHY interrupts */
+		phy_write(phydev, MTK_PHY_IRQ_MASK, 0);
+	}
+
+	return (ret < 0) ? ret : 0;
+}
+EXPORT_SYMBOL_GPL(mtk_phy_config_intr);
+
 int mtk_phy_led_hw_is_supported(struct phy_device *phydev, u8 index,
 				unsigned long rules,
 				unsigned long supported_triggers)
