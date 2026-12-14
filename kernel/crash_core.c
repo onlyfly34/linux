@@ -33,7 +33,7 @@
 /* Per cpu memory for storing cpu states in case of system crash. */
 note_buf_t __percpu *crash_notes;
 
-#ifdef CONFIG_CRASH_DUMP
+#ifdef CONFIG_CRASH_CORE
 
 int kimage_crash_copy_vmcoreinfo(struct kimage *image)
 {
@@ -420,7 +420,7 @@ void crash_save_cpu(struct pt_regs *regs, int cpu)
 	struct elf_prstatus prstatus;
 	u32 *buf;
 
-	if ((cpu < 0) || (cpu >= nr_cpu_ids))
+	if (!crash_notes || (cpu < 0) || (cpu >= nr_cpu_ids))
 		return;
 
 	/* Using ELF notes here is opportunistic.
@@ -476,7 +476,7 @@ static int __init crash_notes_memory_init(void)
 }
 subsys_initcall(crash_notes_memory_init);
 
-#endif /*CONFIG_CRASH_DUMP*/
+#endif /*CONFIG_CRASH_CORE*/
 
 #ifdef CONFIG_CRASH_HOTPLUG
 #undef pr_fmt

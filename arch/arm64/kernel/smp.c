@@ -55,6 +55,10 @@
 
 #include <trace/events/ipi.h>
 
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <asm/memdump.h>
+#endif
+
 /*
  * as from 2.5, kernels no longer have an init_tasks structure
  * so we need some other way of telling a new secondary core
@@ -892,6 +896,11 @@ static void __noreturn ipi_cpu_crash_stop(unsigned int cpu, struct pt_regs *regs
 	local_daif_mask();
 
 	crash_save_cpu(regs, cpu);
+
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	arm64_atf_memory_dump_save_cpu_regs(regs, cpu);
+	arm64_atf_memory_dump_clean_cache();
+#endif
 
 	set_cpu_online(cpu, false);
 

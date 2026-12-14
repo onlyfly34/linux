@@ -14,7 +14,7 @@ struct crash_mem {
 	struct range ranges[] __counted_by(max_nr_ranges);
 };
 
-#ifdef CONFIG_CRASH_DUMP
+#ifdef CONFIG_CRASH_CORE
 
 int crash_shrink_memory(unsigned long new_size);
 ssize_t crash_get_memory_size(void);
@@ -79,7 +79,7 @@ int kexec_crash_loaded(void);
 void crash_save_cpu(struct pt_regs *regs, int cpu);
 extern int kimage_crash_copy_vmcoreinfo(struct kimage *image);
 
-#else /* !CONFIG_CRASH_DUMP*/
+#else /* !CONFIG_CRASH_CORE*/
 struct pt_regs;
 struct task_struct;
 struct kimage;
@@ -89,6 +89,6 @@ static inline int kexec_should_crash(struct task_struct *p) { return 0; }
 static inline int kexec_crash_loaded(void) { return 0; }
 static inline void crash_save_cpu(struct pt_regs *regs, int cpu) {};
 static inline int kimage_crash_copy_vmcoreinfo(struct kimage *image) { return 0; };
-#endif /* CONFIG_CRASH_DUMP*/
+#endif /* CONFIG_CRASH_CORE*/
 
 #endif /* LINUX_CRASH_CORE_H */
