@@ -8,7 +8,7 @@
 	fragment@0 {
 		target = <&chosen>;
 		rootdisk-spim-nand = <&ubi_root>;
-		bootargs-append = " ubi.block=0,firmware root=/dev/fit0 rootwait";
+		bootargs-append = " irqchip.gicv3_pseudo_nmi=1 ubi.block=0,firmware root=/dev/fit0 rootwait";
 	};
 
 	fragment@1 {

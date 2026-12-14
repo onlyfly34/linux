@@ -18,6 +18,7 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
+		bootargs-append = " irqchip.gicv3_pseudo_nmi=1";
 	};
 
 	gpio-keys {

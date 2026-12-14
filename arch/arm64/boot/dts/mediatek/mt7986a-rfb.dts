@@ -20,7 +20,7 @@
 
 	chosen: chosen {
 		stdout-path = "serial0:115200n8";
-		bootargs-append = " root=/dev/fit0 rootwait";
+		bootargs-append = " irqchip.gicv3_pseudo_nmi=1 root=/dev/fit0 rootwait";
 	};
 
 	gpio-keys {
