@@ -115,6 +115,7 @@
 
 /* Frame Engine Interrupt Grouping Register */
 #define MTK_FE_INT_GRP		0x20
+#define MTK_FE_INT_MISC		GENMASK(3, 0)
 
 /* Frame Engine Interrupt Status 2 Register */
 #define MTK_FE_INT_STATUS2	0x28
@@ -897,7 +898,10 @@
 #define MTK_FE_IRQ_SHARED	0
 #define MTK_FE_IRQ_TX		1
 #define MTK_FE_IRQ_RX		2
-#define MTK_FE_IRQ_NUM		(MTK_FE_IRQ_RX + 1)
+#define MTK_FE_IRQ_MISC		3
+#define MTK_FE_IRQ_NUM		(mtk_is_netsys_v2_or_greater(eth) ?	\
+				 MTK_FE_IRQ_MISC + 1 : MTK_FE_IRQ_RX + 1)
+#define MTK_MAX_FE_IRQS		4
 
 struct mtk_rx_dma {
 	unsigned int rxd1;
@@ -1654,6 +1658,19 @@ struct mtk_soc_data {
 
 #define MTK_DMA_MONITOR_TIMEOUT		msecs_to_jiffies(1000)
 
+enum mtk_reset_event_id {
+	MTK_EVENT_FORCE		= 0,
+	MTK_EVENT_WARM_CNT	= 1,
+	MTK_EVENT_COLD_CNT	= 2,
+	MTK_EVENT_TOTAL_CNT	= 3,
+	MTK_EVENT_FQ_EMPTY	= 8,
+	MTK_EVENT_TSO_FAIL	= 12,
+	MTK_EVENT_TSO_ILLEGAL	= 13,
+	MTK_EVENT_TSO_ALIGN	= 14,
+	MTK_EVENT_RFIFO_OV	= 18,
+	MTK_EVENT_RFIFO_UF	= 19,
+};
+
 /* currently no SoC has more than 3 macs */
 #define MTK_MAX_DEVS	3
 
@@ -1714,8 +1731,8 @@ struct mtk_eth {
 	struct net_device		*netdev[MTK_MAX_DEVS];
 	struct mtk_mac			*mac[MTK_MAX_DEVS];
 	struct mtk_mux			*mux[MTK_MAX_DEVS];
-	int				irq[MTK_FE_IRQ_NUM];
-	int				irq_fe[MTK_FE_IRQ_NUM];
+	int				irq[MTK_MAX_FE_IRQS];
+	int				irq_fe[MTK_MAX_FE_IRQS];
 	int				irq_pdma[MTK_PDMA_IRQ_NUM];
 	u32				msg_enable;
 	unsigned long			sysclk;
