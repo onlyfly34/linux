@@ -153,7 +153,8 @@ static void mtk_pcs_lynxi_get_state(struct phylink_pcs *pcs,
 		return;
 	}
 
-	phylink_mii_c22_pcs_decode_state(state, bmsr, FIELD_GET(SGMII_LPA, adv));
+	phylink_mii_c22_pcs_decode_state(state, neg_mode,
+					 bmsr, FIELD_GET(SGMII_LPA, adv));
 }
 
 static void mtk_sgmii_reset(struct mtk_pcs_lynxi *mpcs)
