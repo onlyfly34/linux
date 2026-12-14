@@ -78,4 +78,13 @@ config MTK_SOCINFO
 	  information about the SoC to the userspace including the
 	  manufacturer name, marketing name and soc name.
 
+config MTK_EMIMPU
+	tristate "Mediatek EMI MPU Support"
+	help
+	  Say yes here to enable support for Mediatek EMI MPU driver.
+	  This driver is mainly used to handle the violation which catches
+	  unexpected memory region access.
+	  The violation information is logged for further analysis or
+	  countermeasures.
+
 endmenu
