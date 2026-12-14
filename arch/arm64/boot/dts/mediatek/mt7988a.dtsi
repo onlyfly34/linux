@@ -157,8 +157,8 @@
 			no-map;
 		};
 
-		wmcpu_emi: wmcpu-reserved@47cc0000 {
-			reg = <0 0x47cc0000 0 0x00100000>;
+		wmcpu_emi: wmcpu-reserved@4e600000 {
+			reg = <0 0x4e600000 0 0xa00000>;
 			no-map;
 		};
 
