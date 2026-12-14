@@ -86,5 +86,7 @@ ifeq ($(CONFIG_DEBUG_EFI),y)
 AFLAGS_head.o += -DVMLINUX_PATH="\"$(realpath $(objtree)/vmlinux)\""
 endif
 
+obj-$(CONFIG_MTK_ATF_MEMDUMP)		+= memdump.o
+
 # for cleaning
 subdir- += vdso vdso32

@@ -39,6 +39,10 @@
 #include <trace/events/error_report.h>
 #include <asm/sections.h>
 
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <asm/memdump.h>
+#endif
+
 #define PANIC_TIMER_STEP 100
 #define PANIC_BLINK_SPD 18
 
@@ -388,6 +392,10 @@ void vpanic(const char *fmt, va_list args)
 	} else if (old_cpu != this_cpu)
 		panic_smp_self_stop();
 
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	arm64_atf_memory_dump_save_info(NULL);
+#endif
+
 	console_verbose();
 	bust_spinlocks(1);
 	len = vscnprintf(buf, sizeof(buf), fmt, args);
@@ -422,7 +430,8 @@ void vpanic(const char *fmt, va_list args)
 	if (!_crash_kexec_post_notifiers)
 		__crash_kexec(NULL);
 
-	panic_other_cpus_shutdown(_crash_kexec_post_notifiers);
+	panic_other_cpus_shutdown(IS_ENABLED(CONFIG_MTK_ATF_MEMDUMP) ||
+				  _crash_kexec_post_notifiers);
 
 	printk_legacy_allow_panic_sync();
 
@@ -462,6 +471,10 @@ void vpanic(const char *fmt, va_list args)
 	console_flush_on_panic(CONSOLE_FLUSH_PENDING);
 
 	panic_print_sys_info(true);
+
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	arm64_atf_memory_dump(panic_timeout);
+#endif
 
 	if (!panic_blink)
 		panic_blink = no_blink;

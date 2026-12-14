@@ -1686,6 +1686,18 @@ config PARAVIRT_TIME_ACCOUNTING
 
 	  If in doubt, say N here.
 
+config MTK_ATF_MEMDUMP
+	bool "MediaTek ATF-assisted memory dump"
+	default y
+	depends on ARCH_MEDIATEK
+	select CRASH_CORE
+	select CRASH_RESERVE
+	select KEXEC_CORE
+	select STACKTRACE_BUILD_ID if PRINTK
+	select VMCORE_INFO
+	help
+	  Enable MediaTek ATF-assisted memory dump when the kernel panics.
+
 config ARCH_SUPPORTS_KEXEC
 	def_bool PM_SLEEP_SMP
 
