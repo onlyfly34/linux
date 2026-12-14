@@ -363,6 +363,8 @@ static const char * const mtk_reset_event_name[32] = {
 
 struct net_device *(*mtk_get_tnl_dev)(u8 tops_crsn) = NULL;
 EXPORT_SYMBOL(mtk_get_tnl_dev);
+void (*mtk_crypto_set_dec_secpath)(struct sk_buff *skb, u16 cdrt) = NULL;
+EXPORT_SYMBOL(mtk_crypto_set_dec_secpath);
 
 void mtk_w32(struct mtk_eth *eth, u32 val, unsigned reg)
 {
@@ -2829,6 +2831,7 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
 		unsigned int pktlen, *rxdcsum;
 		struct net_device *netdev = NULL;
 		u32 hash, reason;
+		u16 cdrt = 0;
 		int mac = 0;
 
 		idx = NEXT_DESP_IDX(ring->calc_idx, ring->dma_size);
@@ -2955,6 +2958,11 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
 
 			skb_reserve(skb, NET_SKB_PAD + NET_IP_ALIGN);
 			skb_put(skb, pktlen);
+
+			if (mtk_crypto_set_dec_secpath) {
+				cdrt = RX_DMA_GET_CDRT(trxd.rxd7);
+				mtk_crypto_set_dec_secpath(skb, cdrt);
+			}
 		}
 
 		skb->dev = netdev;

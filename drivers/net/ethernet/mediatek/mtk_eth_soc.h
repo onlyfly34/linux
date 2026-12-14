@@ -2018,6 +2018,7 @@ static inline bool mtk_interface_mode_is_xgmii(phy_interface_t interface)
 
 /* tunnel offload related */
 extern struct net_device *(*mtk_get_tnl_dev)(u8 tops_crsn);
+extern void (*mtk_crypto_set_dec_secpath)(struct sk_buff* skb, u16 cdrt);
 
 /* read the hardware status register */
 void mtk_stats_update_mac(struct mtk_mac *mac);
