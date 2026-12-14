@@ -339,4 +339,11 @@ config ZPA2326_SPI
 	tristate
 	select REGMAP_SPI
 
+config ZTS8032
+	tristate "Zilltek ZTS8032 barometric pressure sensor"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Support for the Zilltek ZTS8032 barometric pressure sensor.
+
 endmenu
