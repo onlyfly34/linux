@@ -348,6 +348,19 @@ static const char * const mtk_clks_source_name[] = {
 	"top_netsys_warp_sel",
 };
 
+static const char * const mtk_reset_event_name[32] = {
+	[MTK_EVENT_FORCE]	= "Force",
+	[MTK_EVENT_WARM_CNT]	= "Warm",
+	[MTK_EVENT_COLD_CNT]	= "Cold",
+	[MTK_EVENT_TOTAL_CNT]	= "Total",
+	[MTK_EVENT_FQ_EMPTY]	= "FQ Empty",
+	[MTK_EVENT_TSO_FAIL]	= "TSO Fail",
+	[MTK_EVENT_TSO_ILLEGAL]	= "TSO Illegal",
+	[MTK_EVENT_TSO_ALIGN]	= "TSO Align",
+	[MTK_EVENT_RFIFO_OV]	= "RFIFO OV",
+	[MTK_EVENT_RFIFO_UF]	= "RFIFO UF",
+};
+
 struct net_device *(*mtk_get_tnl_dev)(u8 tops_crsn) = NULL;
 EXPORT_SYMBOL(mtk_get_tnl_dev);
 
@@ -4483,6 +4496,41 @@ static irqreturn_t mtk_handle_irq(int irq, void *_eth)
 	return IRQ_HANDLED;
 }
 
+static irqreturn_t mtk_handle_irq_misc(int irq, void *_eth)
+{
+	struct mtk_eth *eth = _eth;
+	u32 status, val;
+
+	status = mtk_r32(eth, MTK_FE_INT_STATUS) & mtk_r32(eth, MTK_FE_INT_ENABLE);
+	if (!status)
+		return IRQ_NONE;
+
+	dev_err(eth->dev, "trigger FE Misc ISR: 0x%x\n", status);
+	mtk_w32(eth, status, MTK_FE_INT_STATUS);
+
+	while (status) {
+		val = __ffs(status);
+		status &= ~BIT(val);
+
+		if (val != MTK_FE_INT_TSO_FAIL &&
+		    val != MTK_FE_INT_TSO_ILLEGAL &&
+		    val != MTK_FE_INT_TSO_ALIGN &&
+		    val != MTK_FE_INT_RFIFO_OV &&
+		    val != MTK_FE_INT_RFIFO_UF)
+			continue;
+
+		dev_err(eth->dev, "detect reset event: %s !\n",
+			mtk_reset_event_name[val]);
+		if (atomic_read(&eth->reset.force) &&
+		    !test_bit(MTK_RESETTING, &eth->state)) {
+			schedule_work(&eth->pending_work);
+			break;
+		}
+	}
+
+	return IRQ_HANDLED;
+}
+
 #ifdef CONFIG_NET_POLL_CONTROLLER
 static void mtk_poll_controller(struct net_device *dev)
 {
@@ -5664,6 +5712,14 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
 		mtk_w32(eth, MTK_TX_DONE_INT, reg_map->pdma.int_grp);
 		mtk_w32(eth, MTK_RX_DONE_INT(0), reg_map->pdma.int_grp + 4);
 		mtk_w32(eth, 0x21021000, MTK_FE_INT_GRP);
+	}
+
+	if (mtk_is_netsys_v2_or_greater(eth)) {
+		mtk_m32(eth, MTK_FE_INT_MISC, FIELD_PREP(MTK_FE_INT_MISC, MTK_FE_IRQ_MISC),
+			     MTK_FE_INT_GRP);
+		mtk_w32(eth, MTK_FE_INT_TSO_FAIL | MTK_FE_INT_TSO_ILLEGAL |
+			     MTK_FE_INT_TSO_ALIGN | MTK_FE_INT_RFIFO_OV |
+			     MTK_FE_INT_RFIFO_UF, MTK_FE_INT_ENABLE);
 	}
 
 	if (mtk_is_netsys_v3_or_greater(eth)) {
@@ -7365,6 +7421,12 @@ static int mtk_probe(struct platform_device *pdev)
 			goto err_free_dev;
 
 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_PDMA_INT)) {
+			err = devm_request_irq(eth->dev, eth->irq_fe[MTK_FE_IRQ_MISC],
+					       mtk_handle_irq_misc, 0,
+					       dev_name(eth->dev), eth);
+			if (err)
+				goto err_free_dev;
+
 			err = devm_request_irq(eth->dev, eth->irq_pdma[0],
 					       mtk_handle_irq_rx, IRQF_SHARED,
 					       dev_name(eth->dev), &eth->rx_napi[0]);
