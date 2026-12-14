@@ -51,6 +51,9 @@
 #include <linux/syscalls.h>
 #include <linux/of.h>
 #include <linux/rcupdate.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 
 #include <asm/ptrace.h>
 #include <asm/irq_regs.h>
@@ -151,6 +154,9 @@ static void sysrq_handle_crash(u8 key)
 	/* release the RCU read lock before crashing */
 	rcu_read_unlock();
 
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_SYSRQ, NULL);
+#endif
 	panic("sysrq triggered crash\n");
 }
 static const struct sysrq_key_op sysrq_crash_op = {

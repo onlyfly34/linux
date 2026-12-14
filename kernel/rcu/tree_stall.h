@@ -11,6 +11,9 @@
 #include <linux/kvm_para.h>
 #include <linux/rcu_notifier.h>
 #include <linux/smp.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -145,8 +148,12 @@ static void panic_on_rcu_stall(void)
 	if (++cpu_stall < sysctl_max_rcu_stall_to_panic)
 		return;
 
-	if (sysctl_panic_on_rcu_stall)
+	if (sysctl_panic_on_rcu_stall) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+		mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_RCU_STALL, NULL);
+#endif
 		panic("RCU Stall\n");
+	}
 }
 
 /**
