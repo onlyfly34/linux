@@ -850,4 +850,5 @@ void ip_sock_set_recverr(struct sock *sk);
 void ip_sock_set_tos(struct sock *sk, int val);
 void  __ip_sock_set_tos(struct sock *sk, int val);
 
+extern int (*mtk_ip_frag_skb_copy_head)(struct sk_buff *new, struct sk_buff *old);
 #endif	/* _IP_H */
