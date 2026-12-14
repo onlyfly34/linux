@@ -346,4 +346,15 @@ config ZTS8032
 	help
 	  Support for the Zilltek ZTS8032 barometric pressure sensor.
 
+config ZTS8232
+	tristate "Zilltek ZTS8232 pressure and temperature sensor"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Support for the Zilltek ZTS8232 digital barometric pressure sensor.
+	  It can be accessed over I2C bus.
+
+	  This driver can also be built as a module.  If so, the module will be
+	  called zts8232.
+
 endmenu
