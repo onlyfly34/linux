@@ -842,6 +842,9 @@ enum net_device_path_type {
 	DEV_PATH_DSA,
 	DEV_PATH_MACVLAN,
 	DEV_PATH_MTK_WDMA,
+	DEV_PATH_L2TP,
+	DEV_PATH_PPTP,
+	DEV_PATH_GRETAP,
 };
 
 struct net_device_path {
@@ -874,8 +877,34 @@ struct net_device_path {
 			u8 bss;
 			u8 amsdu;
 		} mtk_wdma;
+		struct {
+			u8 h_source[ETH_ALEN];
+			u8 h_dest[ETH_ALEN];
+			union nf_inet_addr sip;
+			union nf_inet_addr dip;
+			u16 sport;
+			u16 dport;
+			union {
+				struct {
+					u16 ul_tid;
+					u16 dl_tid;
+					u16 ul_sid;
+					u16 dl_sid;
+				} l2tp;
+				struct {
+					u16 call_id;
+					u16 peer_call_id;
+					u32 seq_sent;
+				} pptp;
+				/* Extend other tunnel here */
+			};
+			/* Info used to find xfrm_state for IPSec (encap direction) */
+			struct dst_entry *dst;
+		} tunnel;
 	};
 };
+
+extern int (*mtk_flow_tnl_offloadable)(const struct net_device_path *path);
 
 #define NET_DEVICE_PATH_STACK_MAX	5
 #define NET_DEVICE_PATH_VLAN_MAX	2
