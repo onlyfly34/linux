@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Copyright (C) 2026 MediaTek Inc.
+ * Author: StanleyYP.Wang <StanleyYP.Wang@mediatek.com>
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&factory>;
+		__overlay__ {
+			nvmem-layout {
+				eeprom_wmac: eeprom@0 {
+					reg = <0x0 0x1e00>;
+				};
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&pcie0>;
+		__overlay__ {
+			#address-cells = <3>;
+			#size-cells = <2>;
+
+			pcie@0,0 {
+				reg = <0x0000 0 0 0 0>;
+				#address-cells = <3>;
+				#size-cells = <2>;
+
+				wifi@0,0 {
+					compatible = "mediatek,mt76";
+					reg = <0x0000 0 0 0 0>;
+					device_type = "pci";
+					nvmem-cell-names = "eeprom";
+					nvmem-cells = <&eeprom_wmac>;
+					mediatek,mtd-eeprom = <&factory 0x0>;
+					nvmem-names = "factory";
+					nvmem = <&factory>;
+				};
+			};
+		};
+	};
+};
+
