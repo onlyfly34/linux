@@ -47,6 +47,9 @@ struct mtk_flow_data {
 		u16 sid;
 		u8 num;
 	} pppoe;
+	struct {
+		u16 cdrt_id;
+	} ipsec;
 };
 
 static const struct rhashtable_params mtk_flow_ht_params = {
@@ -55,6 +58,9 @@ static const struct rhashtable_params mtk_flow_ht_params = {
 	.key_len = sizeof(unsigned long),
 	.automatic_shrinking = true,
 };
+
+int (*mtk_flow_offload_get_cdrt)(struct xfrm_state *xs) = NULL;
+EXPORT_SYMBOL(mtk_flow_offload_get_cdrt);
 
 static int
 mtk_flow_set_ipv4_addr(struct mtk_eth *eth, struct mtk_foe_entry *foe,
@@ -582,6 +588,14 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 			data.pppoe.sid = act->pppoe.sid;
 			data.pppoe.num++;
 			break;
+		case FLOW_ACTION_IPSEC_PUSH:
+			if (!mtk_flow_offload_get_cdrt)
+				return -EOPNOTSUPP;
+
+			data.ipsec.cdrt_id = mtk_flow_offload_get_cdrt(&act->ipsec.xs);
+			if (data.ipsec.cdrt_id == 0)
+				return -EOPNOTSUPP;
+			break;
 		default:
 			return -EOPNOTSUPP;
 		}
@@ -682,6 +696,11 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 
 	if (data.pppoe.num == 1)
 		mtk_foe_entry_set_pppoe(eth, &foe, data.pppoe.sid);
+
+	if (data.ipsec.cdrt_id) {
+		mtk_foe_entry_set_cdrt(eth, &foe, data.ipsec.cdrt_id);
+		mtk_foe_entry_set_tport(eth, &foe, TPORT_EIP197_QDMA);
+	}
 
 	entry = kzalloc(sizeof(*entry), GFP_KERNEL);
 	if (!entry)
