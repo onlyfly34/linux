@@ -9,6 +9,7 @@
 
 #include <linux/u64_stats_sync.h>
 #include <linux/if_vlan.h>
+#include <linux/workqueue.h>
 #include <uapi/linux/if_link.h>
 #include <uapi/linux/if_macsec.h>
 
@@ -136,7 +137,11 @@ struct macsec_rx_sa {
 	bool active;
 	struct macsec_rx_sa_stats __percpu *stats;
 	struct macsec_rx_sc *sc;
-	struct rcu_head rcu;
+	/* Free via queue_rcu_work(): wait for RCU grace period, then run
+	 * the work handler in process context because crypto_free_aead()
+	 * may sleep in some HW-offload crypto drivers.
+	 */
+	struct rcu_work rwork;
 };
 
 struct pcpu_rx_sc_stats {
@@ -186,7 +191,11 @@ struct macsec_tx_sa {
 	refcount_t refcnt;
 	bool active;
 	struct macsec_tx_sa_stats __percpu *stats;
-	struct rcu_head rcu;
+	/* Free via queue_rcu_work(): wait for RCU grace period, then run
+	 * the work handler in process context because crypto_free_aead()
+	 * may sleep in some HW-offload crypto drivers.
+	 */
+	struct rcu_work rwork;
 };
 
 /**
