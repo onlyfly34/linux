@@ -335,6 +335,15 @@ static int pptp_rcv_core(struct sock *sk, struct sk_buff *skb)
 				(PPP_PROTOCOL(payload) == PPP_LCP) &&
 				((payload[4] == PPP_LCP_ECHOREQ) || (payload[4] == PPP_LCP_ECHOREP)))
 			goto allow_packet;
+
+		/*
+		 * Updating seq_recv and checking seq of data packets causes
+		 * severe packet drop in multi-core scenario. It is bypassed
+		 * here as a workaround solution.
+		 */
+		if ((payload[0] == PPP_ALLSTATIONS) && (payload[1] == PPP_UI) &&
+				!PPP_PROTOCOL_CTRL(payload))
+			goto allow_packet;
 	} else {
 		opt->seq_recv = seq;
 allow_packet:
