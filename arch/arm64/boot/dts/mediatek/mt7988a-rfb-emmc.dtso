@@ -45,6 +45,14 @@
 						};
 					};
 
+					factory: block-partition-factory {
+						partname = "factory";
+
+						nvmem-layout {
+							compatible = "fixed-layout";
+						};
+					};
+
 					emmc_root: block-partition-production {
 						partname = "production";
 					};

@@ -11,17 +11,13 @@
 
 		__overlay__ {
 			volumes {
-				ubi_factory: ubi-volume-factory {
+				factory: ubi_factory: ubi-volume-factory {
 					volname = "factory";
 
 					nvmem-layout {
 						compatible = "fixed-layout";
 						#address-cells = <1>;
 						#size-cells = <1>;
-
-						eeprom_wmac: eeprom@0 {
-							reg = <0x0 0x1e00>;
-						};
 
 						gmac2_mac: eeprom@fffee {
 							reg = <0xfffee 0x6>;
@@ -41,27 +37,6 @@
 	};
 
 	fragment@1 {
-		target = <&pcie0>;
-		__overlay__ {
-			#address-cells = <3>;
-			#size-cells = <2>;
-
-			pcie@0,0 {
-				reg = <0x0000 0 0 0 0>;
-				#address-cells = <3>;
-				#size-cells = <2>;
-
-				wifi@0,0 {
-					compatible = "mediatek,mt76";
-					reg = <0x0000 0 0 0 0>;
-					nvmem-cell-names = "eeprom";
-					nvmem-cells = <&eeprom_wmac>;
-				};
-			};
-		};
-	};
-
-	fragment@2 {
 		target = <&gmac0>;
 		__overlay__ {
 			nvmem-cell-names = "mac-address";
@@ -69,7 +44,7 @@
 		};
 	};
 
-	fragment@3 {
+	fragment@2 {
 		target = <&gmac1>;
 		__overlay__ {
 			nvmem-cell-names = "mac-address";
@@ -77,7 +52,7 @@
 		};
 	};
 
-	fragment@4 {
+	fragment@3 {
 		target = <&gmac2>;
 		__overlay__ {
 			nvmem-cell-names = "mac-address";
