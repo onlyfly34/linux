@@ -8,13 +8,14 @@
 #ifndef _MTK_EPHY_H_
 #define _MTK_EPHY_H_
 
-#define MTK_PHY_AUX_CTRL_AND_STATUS		0x14
-#define   MTK_PHY_ENABLE_DOWNSHIFT		BIT(4)
-
 #define MTK_EXT_PAGE_ACCESS			0x1f
-#define MTK_PHY_PAGE_EXTENDED_1			0x0001
 #define MTK_PHY_PAGE_STANDARD			0x0000
+#define MTK_PHY_PAGE_EXTENDED_1			0x0001
 #define MTK_PHY_PAGE_EXTENDED_52B5		0x52b5
+#define MTK_PHY_AUX_CTRL_AND_STATUS		0x14
+
+/* suprv_media_select_RefClk */
+#define   MTK_PHY_ENABLE_DOWNSHIFT		BIT(4)
 
 /* Registers on MDIO_MMD_VEND2 */
 #define MTK_PHY_LED0_ON_CTRL			0x24
@@ -68,10 +69,10 @@
 #define MTK_PHY_LED_STATE_FORCE_BLINK	1
 #define MTK_PHY_LED_STATE_NETDEV	2
 
-struct mtk_socphy_priv {
-	unsigned long		led_state;
-};
-
+u32 mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
+		u8 data_addr);
+void mtk_tr_write(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
+			u8 data_addr, u32 set);
 void __mtk_tr_modify(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
 		     u8 data_addr, u32 mask, u32 set);
 void mtk_tr_modify(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
@@ -88,17 +89,17 @@ int mtk_phy_led_hw_is_supported(struct phy_device *phydev, u8 index,
 				unsigned long rules,
 				unsigned long supported_triggers);
 int mtk_phy_led_hw_ctrl_set(struct phy_device *phydev, u8 index,
-			    unsigned long rules, u16 on_set,
-			    u16 rx_blink_set, u16 tx_blink_set);
+			    unsigned long rules, unsigned long *led_state,
+			    u16 on_set, u16 rx_blink_set, u16 tx_blink_set);
 int mtk_phy_led_hw_ctrl_get(struct phy_device *phydev, u8 index,
-			    unsigned long *rules, u16 on_set,
-			    u16 rx_blink_set, u16 tx_blink_set);
+			    unsigned long *rules, unsigned long *led_state,
+			    u16 on_set, u16 rx_blink_set, u16 tx_blink_set);
 int mtk_phy_led_num_dly_cfg(u8 index, unsigned long *delay_on,
 			    unsigned long *delay_off, bool *blinking);
 int mtk_phy_hw_led_on_set(struct phy_device *phydev, u8 index,
-			  u16 led_on_mask, bool on);
+			  unsigned long *led_state, u16 led_on_mask, bool on);
 int mtk_phy_hw_led_blink_set(struct phy_device *phydev, u8 index,
-			     bool blinking);
+			     unsigned long *led_state, bool blinking);
 void mtk_phy_leds_state_init(struct phy_device *phydev);
 
 #endif /* _MTK_EPHY_H_ */
