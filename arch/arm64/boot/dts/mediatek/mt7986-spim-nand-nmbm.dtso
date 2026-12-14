@@ -13,6 +13,8 @@
 };
 
 &{/soc/spi@1100a000} {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi_nand_pins>;
 	status = "okay";
 
 	flash@0 {
