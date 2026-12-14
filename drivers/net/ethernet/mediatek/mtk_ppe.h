@@ -8,6 +8,8 @@
 #include <linux/bitfield.h>
 #include <linux/rhashtable.h>
 
+#include "mtk_eth_soc.h"
+
 #define MTK_PPE_ENTRIES_SHIFT		4
 #define MTK_PPE_ENTRIES			(1024 << MTK_PPE_ENTRIES_SHIFT)
 #define MTK_PPE_HASH_MASK		(MTK_PPE_ENTRIES - 1)
@@ -101,6 +103,16 @@ enum {
 #define MTK_FOE_UDF_KEEP_DSCP		BIT(10)
 
 #define MTK_FOE_TPORT_IDX		GENMASK(3, 0)
+#define MTK_FOE_CDRT_IDX		GENMASK(7, 0)
+#define MTK_FOE_TOPS_ENTRY		GENMASK(13, 8)
+
+extern int (*mtk_flow_offload_get_cdrt)(struct xfrm_state *xs);
+
+enum {
+	MTK_FOE_NPU_DEL,
+	MTK_FOE_CRYPTO_DEL,
+	MTK_FOE_DEL_MAX
+};
 
 enum {
 	MTK_FOE_STATE_INVALID,
@@ -407,6 +419,10 @@ int mtk_foe_entry_set_vlan(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 			   int vid);
 int mtk_foe_entry_set_pppoe(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 			    int sid);
+int mtk_foe_entry_set_tport(struct mtk_eth *eth, struct mtk_foe_entry *entry,
+			    int tport);
+int mtk_foe_entry_set_cdrt(struct mtk_eth *eth, struct mtk_foe_entry *entry,
+			   int cdrt);
 int mtk_foe_entry_set_wdma(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 			   int wdma_idx, int txq, int bss, int wcid,
 			   bool amsdu_en);
@@ -421,5 +437,6 @@ void mtk_foe_entry_get_stats(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
 int mtk_flow_entry_match_len(struct mtk_eth *eth, struct mtk_foe_entry *entry);
 bool mtk_flow_entry_match(struct mtk_eth *eth, struct mtk_flow_entry *entry,
 			  struct mtk_foe_entry *data, int len);
+void mtk_flow_offload_teardown_by_tnl(struct mtk_eth *eth, u32 mode, int id);
 
 #endif

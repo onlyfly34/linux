@@ -12,6 +12,7 @@
 #include <net/dst_metadata.h>
 #include <net/dsa.h>
 #include <net/ipv6.h>
+#include <net/netfilter/nf_flow_table.h>
 
 #include "mtk_eth_soc.h"
 #include "mtk_ppe.h"
@@ -610,6 +611,28 @@ int mtk_foe_entry_set_pppoe(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 	return 0;
 }
 
+int mtk_foe_entry_set_tport(struct mtk_eth *eth, struct mtk_foe_entry *entry,
+			    int tport)
+{
+	struct mtk_foe_mac_info *l2 = mtk_foe_entry_l2(eth, entry);
+
+	l2->tport &= ~MTK_FOE_TPORT_IDX;
+	l2->tport |= FIELD_PREP(MTK_FOE_TPORT_IDX, tport);
+
+	return 0;
+}
+
+int mtk_foe_entry_set_cdrt(struct mtk_eth *eth, struct mtk_foe_entry *entry,
+			   int cdrt)
+{
+	struct mtk_foe_mac_info *l2 = mtk_foe_entry_l2(eth, entry);
+
+	l2->tinfo &= ~MTK_FOE_CDRT_IDX;
+	l2->tinfo |= FIELD_PREP(MTK_FOE_CDRT_IDX, cdrt);
+
+	return 0;
+}
+
 int mtk_foe_entry_set_wdma(struct mtk_eth *eth, struct mtk_foe_entry *entry,
 			   int wdma_idx, int txq, int bss, int wcid,
 			   bool amsdu_en)
@@ -922,6 +945,73 @@ void mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
 	hlist_del_init(&entry->list);
 	spin_unlock_bh(&ppe_lock);
 }
+
+void mtk_flow_offload_teardown_by_tnl(struct mtk_eth *eth, u32 mode, int id)
+{
+	int i, j, k;
+
+	if (!eth)
+		return;
+
+	if (mode >= MTK_FOE_DEL_MAX)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
+		struct mtk_ppe *ppe = eth->ppe[i];
+
+		for (j = 0; j < MTK_PPE_ENTRIES; j++) {
+			struct mtk_foe_entry *entry = mtk_foe_get_entry(ppe, j);
+			struct mtk_foe_mac_info *l2 = mtk_foe_entry_l2(eth, entry);
+			struct flow_offload_tuple tuple;
+			int type, state, field;
+
+			state = FIELD_GET(MTK_FOE_IB1_STATE, entry->ib1);
+			if (state != MTK_FOE_STATE_BIND)
+				continue;
+
+			switch (mode) {
+			case MTK_FOE_NPU_DEL:
+				field = FIELD_GET(MTK_FOE_TOPS_ENTRY, l2->tinfo);
+				break;
+			case MTK_FOE_CRYPTO_DEL:
+				field = FIELD_GET(MTK_FOE_CDRT_IDX, l2->tinfo);
+				break;
+			}
+			if (field != id)
+				continue;
+
+			memset(&tuple, 0, sizeof(tuple));
+
+			if (entry->ib1 & MTK_FOE_IB1_UDP)
+				tuple.l4proto = IPPROTO_UDP;
+			else
+				tuple.l4proto = IPPROTO_TCP;
+
+			type = FIELD_GET(MTK_FOE_IB1_PACKET_TYPE, entry->ib1);
+			if (type > MTK_PPE_PKT_TYPE_IPV4_DSLITE) {
+				tuple.l3proto = NFPROTO_IPV6;
+				tuple.src_port = htons(entry->ipv6.src_port);
+				tuple.dst_port = htons(entry->ipv6.dest_port);
+				for (k = 0; k < 4; k++) {
+					tuple.src_v6.s6_addr32[k] = htonl(entry->ipv6.src_ip[k]);
+					tuple.dst_v6.s6_addr32[k] = htonl(entry->ipv6.dest_ip[k]);
+				}
+			} else {
+				tuple.l3proto = NFPROTO_IPV4;
+				tuple.src_port = htons(entry->ipv4.orig.src_port);
+				tuple.dst_port = htons(entry->ipv4.orig.dest_port);
+				tuple.src_v4.s_addr = htonl(entry->ipv4.orig.src_ip);
+				tuple.dst_v4.s_addr = htonl(entry->ipv4.orig.dest_ip);
+			}
+
+			flow_offload_teardown_by_tuple(&tuple);
+
+			pr_info("mtk_ppe: ppe%d: the entry (%x) with id %d in mode %x has been deleted\n",
+				i, j, id, mode);
+		}
+	}
+}
+EXPORT_SYMBOL(mtk_flow_offload_teardown_by_tnl);
 
 static int
 mtk_foe_entry_commit_l2(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
