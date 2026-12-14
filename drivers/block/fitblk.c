@@ -581,6 +581,12 @@ static int parse_fit_on_dev(struct device *dev)
 		 slot, (slot > 1)?"s":"", (slot > 1)?"[0...":"", slot - 1,
 		 (slot > 1)?"]":"");
 
+	np = of_find_node_by_path("/");
+	if (np) {
+		if (of_property_read_bool(np, "mediatek,no-split-fitrw"))
+			goto out_bootconf;
+	}
+
 	/* in case uImage.FIT is stored in a partition, map the remaining space */
 	if (!bdev_read_only(bdev) && bdev_is_partition(bdev) &&
 	    (imgmaxsect + MIN_FREE_SECT) < dsectors) {
