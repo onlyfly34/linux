@@ -594,7 +594,18 @@ out:
 
 int xfrm_output_resume(struct sock *sk, struct sk_buff *skb, int err)
 {
-	struct net *net = xs_net(skb_dst(skb)->xfrm);
+	struct dst_entry *dst = skb_dst(skb);
+	struct net *net = NULL;
+
+	/* If a IPSec tunnel is HW offloaded, all packets should send to eip.
+	 * However, eip cannot fragment packets, so we perform ip_do_fragment()
+	 * in xfrm_dev_offload_ok(). If ip_do_fragment() failed, the original skb
+	 * will reach here and need to be returned.
+	 */
+	if (unlikely(!dst || !(dst->xfrm)))
+		return -EINVAL;
+
+	net = xs_net(dst->xfrm);
 
 	while (likely((err = xfrm_output_one(skb, err)) == 0)) {
 		nf_reset_ct(skb);
