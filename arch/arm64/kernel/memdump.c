@@ -15,6 +15,9 @@
 #include <linux/reboot.h>
 #include <linux/crc32.h>
 #include <linux/kexec.h>
+#include <linux/bitops.h>
+#include <linux/export.h>
+#include <linux/mtk_memdump.h>
 #include <linux/percpu.h>
 #include <asm/kexec.h>
 #include <asm/cacheflush.h>
@@ -32,6 +35,10 @@
  * no return
  */
 #define MTK_SIP_EMERG_MEM_DUMP			0xC2000540
+#define MTK_SIP_EMERG_MEM_DUMP_CFG		0xC2000541
+
+#define MDUMP_CFG_DUMP_END_ACTION		3
+
 
 /* core dump info */
 #define MEMDUMP_CORE_VER			2
@@ -77,6 +84,99 @@ static struct pt_regs *mdump_panic_regs;
 static size_t core_info_size;
 static bool warn_max_range;
 static DEFINE_PER_CPU(bool, mdump_panic_info_saved);
+static unsigned long mdump_position_mask = BIT(MTK_MEMDUMP_DUMP_DEFAULT);
+static unsigned long mdump_panic_mask = BIT(MTK_MEMDUMP_PANIC_SYSRQ);
+static bool mdump_no_core_info;
+static DEFINE_PER_CPU(bool, mdump_panic_requested);
+static DEFINE_PER_CPU(struct pt_regs *, mdump_panic_source_regs);
+
+int mtk_memdump_set_dump_enabled(enum mtk_memdump_dump_position position,
+				  bool enabled)
+{
+	if ((unsigned int)position >= MTK_MEMDUMP_DUMP_POSITION_MAX)
+		return -EINVAL;
+
+	if (enabled)
+		set_bit(position, &mdump_position_mask);
+	else
+		clear_bit(position, &mdump_position_mask);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_set_dump_enabled);
+
+bool mtk_memdump_get_dump_enabled(enum mtk_memdump_dump_position position)
+{
+	if ((unsigned int)position >= MTK_MEMDUMP_DUMP_POSITION_MAX)
+		return false;
+
+	return test_bit(position, &mdump_position_mask);
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_get_dump_enabled);
+
+void mtk_memdump_set_no_core_info(bool enabled)
+{
+	WRITE_ONCE(mdump_no_core_info, enabled);
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_set_no_core_info);
+
+bool mtk_memdump_get_no_core_info(void)
+{
+	return READ_ONCE(mdump_no_core_info);
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_get_no_core_info);
+
+int mtk_memdump_set_panic_enabled(enum mtk_memdump_panic_type type,
+				  bool enabled)
+{
+	if ((unsigned int)type >= MTK_MEMDUMP_PANIC_MAX)
+		return -EINVAL;
+
+	if (enabled)
+		set_bit(type, &mdump_panic_mask);
+	else
+		clear_bit(type, &mdump_panic_mask);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_set_panic_enabled);
+
+bool mtk_memdump_get_panic_enabled(enum mtk_memdump_panic_type type)
+{
+	if ((unsigned int)type >= MTK_MEMDUMP_PANIC_MAX)
+		return false;
+
+	return test_bit(type, &mdump_panic_mask);
+}
+EXPORT_SYMBOL_GPL(mtk_memdump_get_panic_enabled);
+
+void mtk_memdump_panic_notify(enum mtk_memdump_panic_type type,
+			      struct pt_regs *regs)
+{
+	if (!mtk_memdump_get_panic_enabled(type))
+		return;
+
+	preempt_disable_notrace();
+	this_cpu_write(mdump_panic_source_regs, regs);
+	this_cpu_write(mdump_panic_requested, true);
+}
+
+void mtk_memdump_panic_force(struct pt_regs *regs)
+{
+	preempt_disable_notrace();
+	this_cpu_write(mdump_panic_source_regs, regs);
+	this_cpu_write(mdump_panic_requested, true);
+}
+
+bool mtk_memdump_panic_triggered(void)
+{
+	return this_cpu_read(mdump_panic_requested);
+}
+
+struct pt_regs *mtk_memdump_get_panic_regs(void)
+{
+	return this_cpu_read(mdump_panic_source_regs);
+}
 
 static int log_ram_headers_callback(struct resource *res, void *arg)
 {
@@ -160,15 +260,25 @@ static int prepare_mdump_core_info(void)
 	return 0;
 }
 
-void arm64_atf_memory_dump(int reboot_timeout)
+void arm64_atf_memory_dump(int reboot_timeout,
+			   enum arm64_atf_memdump_end_action action)
 {
 	struct arm_smccc_res res;
 	uintptr_t core_pa = 0;
 
-	if (!mdump_core_info || !mdump_panic_regs) {
-		pr_err("Memory dump core info not available\n");
-	} else if (!prepare_mdump_core_info()) {
-		core_pa = __pa(mdump_core_info);
+	if (!mtk_memdump_get_no_core_info()) {
+		if (!mdump_core_info || !mdump_panic_regs)
+			pr_err("Memory dump core info not available\n");
+		else if (!prepare_mdump_core_info())
+			core_pa = __pa(mdump_core_info);
+	}
+
+	arm_smccc_smc(MTK_SIP_EMERG_MEM_DUMP_CFG, 1,
+		      MDUMP_CFG_DUMP_END_ACTION, action, 0, 0, 0, 0, &res);
+	if (res.a0) {
+		action = ARM64_ATF_MEMDUMP_END_LEGACY;
+		pr_warn("Failed to configure memory dump end action (%ld), "
+			"using legacy action\n", (long)res.a0);
 	}
 
 	pr_emerg("Starting Memory dump SMCC\n");
@@ -176,7 +286,13 @@ void arm64_atf_memory_dump(int reboot_timeout)
 	arm_smccc_smc(MTK_SIP_EMERG_MEM_DUMP, reboot_timeout, core_pa,
 		      0, 0, 0, 0, 0, &res);
 
-	pr_err("Memory dump SMCC failed\n");
+	if (action == ARM64_ATF_MEMDUMP_END_RETURN && !res.a0) {
+		pr_emerg("Memory dump SMCC returned\n");
+		return;
+	}
+
+	pr_err("Memory dump SMCC unexpectedly returned (%ld)\n",
+	       (long)res.a0);
 }
 
 noinline void arm64_atf_memory_dump_save_info(struct pt_regs *regs)
@@ -216,7 +332,8 @@ noinline void arm64_atf_memory_dump_save_info(struct pt_regs *regs)
 
 	this_cpu_write(mdump_panic_info_saved, true);
 
-	if (!mdump_core_info || !mdump_panic_regs)
+	if (mtk_memdump_get_no_core_info() ||
+	    !mdump_core_info || !mdump_panic_regs)
 		return;
 
 	saved_regs = (struct pt_regs *)mdump_panic_regs;
@@ -233,7 +350,8 @@ void arm64_atf_memory_dump_save_cpu_regs(struct pt_regs *regs, unsigned int cpu)
 {
 	struct pt_regs *saved_regs;
 
-	if (!regs || !mdump_panic_regs || cpu >= NR_CPUS)
+	if (mtk_memdump_get_no_core_info() || !regs ||
+	    !mdump_panic_regs || cpu >= NR_CPUS)
 		return;
 
 	saved_regs = per_cpu_ptr(&mdump_cpu_regs, cpu);

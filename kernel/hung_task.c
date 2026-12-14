@@ -22,6 +22,9 @@
 #include <linux/sched/signal.h>
 #include <linux/sched/debug.h>
 #include <linux/sched/sysctl.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 
 #include <trace/events/sched.h>
 
@@ -223,8 +226,12 @@ static void check_hung_uninterruptible_tasks(unsigned long timeout)
 		trigger_all_cpu_backtrace();
 	}
 
-	if (hung_task_call_panic)
+	if (hung_task_call_panic) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+		mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_HUNG_TASK, NULL);
+#endif
 		panic("hung_task: blocked tasks");
+	}
 }
 
 static long hung_timeout_jiffies(unsigned long last_checked,

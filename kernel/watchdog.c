@@ -25,6 +25,9 @@
 #include <linux/stop_machine.h>
 #include <linux/sysctl.h>
 #include <linux/tick.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 
 #include <linux/sched/clock.h>
 #include <linux/sched/debug.h>
@@ -213,8 +216,13 @@ void watchdog_hardlockup_check(unsigned int cpu, struct pt_regs *regs)
 				clear_bit_unlock(0, &hard_lockup_nmi_warn);
 		}
 
-		if (hardlockup_panic)
+		if (hardlockup_panic) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+			mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_HARD_LOCKUP,
+						 regs);
+#endif
 			nmi_panic(regs, "Hard LOCKUP");
+		}
 
 		per_cpu(watchdog_hardlockup_warned, cpu) = true;
 	} else {
@@ -767,8 +775,13 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 		}
 
 		add_taint(TAINT_SOFTLOCKUP, LOCKDEP_STILL_OK);
-		if (softlockup_panic)
+		if (softlockup_panic) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+			mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_SOFT_LOCKUP,
+						 regs);
+#endif
 			panic("softlockup: hung tasks");
+		}
 	}
 
 	return HRTIMER_RESTART;

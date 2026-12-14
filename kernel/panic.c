@@ -36,6 +36,9 @@
 #include <linux/sysfs.h>
 #include <linux/context_tracking.h>
 #include <linux/seq_buf.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 #include <trace/events/error_report.h>
 #include <asm/sections.h>
 
@@ -293,17 +296,31 @@ static void panic_print_sys_info(bool console_flush)
 		show_state_filter(TASK_UNINTERRUPTIBLE);
 }
 
-void check_panic_on_warn(const char *origin)
+static void check_panic_on_warn_regs(const char *origin,
+				     struct pt_regs *regs)
 {
 	unsigned int limit;
 
-	if (panic_on_warn)
+	if (panic_on_warn) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+		mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_WARN, regs);
+#endif
 		panic("%s: panic_on_warn set ...\n", origin);
+	}
 
 	limit = READ_ONCE(warn_limit);
-	if (atomic_inc_return(&warn_count) >= limit && limit)
+	if (atomic_inc_return(&warn_count) >= limit && limit) {
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+		mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_WARN, regs);
+#endif
 		panic("%s: system warned too often (kernel.warn_limit is %d)",
 		      origin, limit);
+	}
+}
+
+void check_panic_on_warn(const char *origin)
+{
+	check_panic_on_warn_regs(origin, NULL);
 }
 
 /*
@@ -393,7 +410,8 @@ void vpanic(const char *fmt, va_list args)
 		panic_smp_self_stop();
 
 #ifdef CONFIG_MTK_ATF_MEMDUMP
-	arm64_atf_memory_dump_save_info(NULL);
+	if (mtk_memdump_panic_triggered())
+		arm64_atf_memory_dump_save_info(mtk_memdump_get_panic_regs());
 #endif
 
 	console_verbose();
@@ -432,6 +450,13 @@ void vpanic(const char *fmt, va_list args)
 
 	panic_other_cpus_shutdown(IS_ENABLED(CONFIG_MTK_ATF_MEMDUMP) ||
 				  _crash_kexec_post_notifiers);
+
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	if (mtk_memdump_panic_triggered() &&
+	    mtk_memdump_get_dump_enabled(MTK_MEMDUMP_DUMP_EARLY))
+		arm64_atf_memory_dump(panic_timeout,
+				     ARM64_ATF_MEMDUMP_END_RETURN);
+#endif
 
 	printk_legacy_allow_panic_sync();
 
@@ -473,7 +498,10 @@ void vpanic(const char *fmt, va_list args)
 	panic_print_sys_info(true);
 
 #ifdef CONFIG_MTK_ATF_MEMDUMP
-	arm64_atf_memory_dump(panic_timeout);
+	if (mtk_memdump_panic_triggered() &&
+	    mtk_memdump_get_dump_enabled(MTK_MEMDUMP_DUMP_DEFAULT))
+		arm64_atf_memory_dump(panic_timeout,
+				     ARM64_ATF_MEMDUMP_END_LEGACY);
 #endif
 
 	if (!panic_blink)
@@ -818,7 +846,7 @@ void __warn(const char *file, int line, void *caller, unsigned taint,
 	if (regs)
 		show_regs(regs);
 
-	check_panic_on_warn("kernel");
+	check_panic_on_warn_regs("kernel", regs);
 
 	if (!regs)
 		dump_stack();

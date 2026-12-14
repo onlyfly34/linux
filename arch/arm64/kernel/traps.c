@@ -29,6 +29,7 @@
 #include <linux/kasan.h>
 #include <linux/ubsan.h>
 #include <linux/cfi.h>
+#include <linux/mtk_memdump.h>
 
 #include <asm/atomic.h>
 #include <asm/bug.h>
@@ -228,10 +229,14 @@ void die(const char *str, struct pt_regs *regs, long err)
 	add_taint(TAINT_DIE, LOCKDEP_NOW_UNRELIABLE);
 	oops_exit();
 
-	if (in_interrupt())
+	if (in_interrupt()) {
+		mtk_memdump_panic_force(regs);
 		panic("%s: Fatal exception in interrupt", str);
-	if (panic_on_oops)
+	}
+	if (panic_on_oops) {
+		mtk_memdump_panic_force(regs);
 		panic("%s: Fatal exception", str);
+	}
 
 	raw_spin_unlock_irqrestore(&die_lock, flags);
 

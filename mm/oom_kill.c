@@ -46,6 +46,9 @@
 #include <linux/mmu_notifier.h>
 #include <linux/cred.h>
 #include <linux/nmi.h>
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+#include <linux/mtk_memdump.h>
+#endif
 
 #include <asm/tlb.h>
 #include "internal.h"
@@ -1083,6 +1086,9 @@ static void check_panic_on_oom(struct oom_control *oc)
 	if (is_sysrq_oom(oc))
 		return;
 	dump_header(oc);
+#ifdef CONFIG_MTK_ATF_MEMDUMP
+	mtk_memdump_panic_notify(MTK_MEMDUMP_PANIC_OOM, NULL);
+#endif
 	panic("Out of memory: %s panic_on_oom is enabled\n",
 		sysctl_panic_on_oom == 2 ? "compulsory" : "system-wide");
 }
