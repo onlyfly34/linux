@@ -810,6 +810,13 @@
 			reg = <0 0x1a110000 0 0x1000>;
 			interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
 		};
+
+		emi: emi@10219000  {
+			compatible = "mediatek,mt7987-emi",
+				     "mediatek,mt7986-emi";
+			reg = <0 0x10219000 0 0x1000>;
+			interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>;
+		};
 	};
 
 	netsys: soc_netsys {
