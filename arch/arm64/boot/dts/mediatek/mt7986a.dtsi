@@ -642,6 +642,12 @@
 				     <GIC_SPI 216 IRQ_TYPE_LEVEL_HIGH>;
 			memory-region = <&wmcpu_emi>;
 		};
+
+		devapc: devapc@1a110000 {
+			compatible = "mediatek,mt7986-devapc";
+			reg = <0 0x1a110000 0 0x1000>;
+			interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+		};
 	};
 
 	thermal-zones {
