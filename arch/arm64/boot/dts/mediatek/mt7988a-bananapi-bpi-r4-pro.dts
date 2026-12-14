@@ -53,7 +53,7 @@
 
 	chosen {
 		stdout-path = &serial0;
-		bootargs = "console=ttyS0,115200n1 \
+		bootargs = "irqchip.gicv3_pseudo_nmi=1 console=ttyS0,115200n1 \
 			    earlycon=uart8250,mmio32,0x11000000 \
 			    pci=pcie_bus_perf ubi.block=0,firmware root=/dev/fit0 \
 			    rootwait";
