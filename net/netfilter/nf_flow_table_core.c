@@ -155,6 +155,9 @@ static int flow_offload_fill_route(struct flow_offload *flow,
 		break;
 	}
 	flow_tuple->xmit_type = route->tuple[dir].xmit_type;
+	flow_tuple->npu.npu_entry = route->tuple[dir].npu.npu_entry;
+	flow_tuple->npu.dst = route->tuple[dir].npu.dst;
+	route->tuple[dir].npu.dst = NULL;
 
 	return 0;
 }
@@ -218,6 +221,12 @@ static void flow_offload_route_release(struct flow_offload *flow)
 {
 	nft_flow_dst_release(flow, FLOW_OFFLOAD_DIR_ORIGINAL);
 	nft_flow_dst_release(flow, FLOW_OFFLOAD_DIR_REPLY);
+
+	dst_release(flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.npu.dst);
+	dst_release(flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.npu.dst);
+
+	flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.npu.dst = NULL;
+	flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.npu.dst = NULL;
 }
 
 static void flow_offload_free_rcu(struct rcu_head *rcu_head)

@@ -186,6 +186,7 @@ enum flow_action_id {
 	FLOW_ACTION_VLAN_POP_ETH,
 	FLOW_ACTION_CONTINUE,
 	FLOW_ACTION_IPSEC_PUSH,
+	FLOW_ACTION_NPU_ENCAP,
 	NUM_FLOW_ACTIONS,
 };
 
@@ -332,6 +333,10 @@ struct flow_action_entry {
 		struct {
 			struct xfrm_state xs;
 		} ipsec;
+		struct {				/* FLOW_ACTION_NPU_ENCAP */
+			u32 npu_entry;
+			struct dst_entry *dst;
+		} npu;
 	};
 	struct flow_action_cookie *user_cookie; /* user defined action cookie */
 };
