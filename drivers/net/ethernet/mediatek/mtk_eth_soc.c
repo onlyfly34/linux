@@ -1801,6 +1801,9 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
 	}
 
 	data |= TX_DMA_SWC_V2 | QID_BITS_V2(info->qid);
+
+	/* Set tport */
+	data |= FIELD_PREP(TX_DMA_TPORT_MASK, info->tport);
 	WRITE_ONCE(desc->txd4, data);
 
 	data = 0;
@@ -1821,7 +1824,11 @@ static void mtk_tx_set_dma_desc_v2(struct net_device *dev, void *txd,
 	WRITE_ONCE(desc->txd6, data);
 
 	WRITE_ONCE(desc->txd7, 0);
-	WRITE_ONCE(desc->txd8, 0);
+
+	data = 0;
+	data |= FIELD_PREP(TX_DMA_TOPS_ENTRY_MASK, info->tops_entry);
+	data |= FIELD_PREP(TX_DMA_CDRT_MASK, info->cdrt);
+	WRITE_ONCE(desc->txd8, data);
 }
 
 static void mtk_tx_set_dma_desc(struct net_device *dev, void *txd,
@@ -1954,11 +1961,21 @@ next:
 	txd_info = (struct mtk_tx_dma_desc_info){
 		.gso = gso,
 		.qid = queue,
+		.cdrt = 0,
+		.tport = 0,
+		.tops_entry = 0,
 		.csum = cur_skb->ip_summed == CHECKSUM_PARTIAL || gso,
 		.vlan = skb_vlan_tag_present(skb),
 		.vlan_tci = skb_vlan_tag_get(skb),
 		.first = true,
 	};
+
+	if (mtk_is_netsys_v3_or_greater(eth) &&
+	    unlikely(skb->inner_protocol == IPPROTO_ESP &&
+	    skb_tnl_cdrt(skb) && is_tnl_tag_valid(skb))) {
+		txd_info.cdrt = skb_tnl_cdrt(skb);
+		txd_info.tport = TPORT_EIP197_QDMA;
+	}
 
 	if (cur_skb != skb) {
 		struct tcphdr *th, *th2;
@@ -2034,6 +2051,14 @@ next_frag:
 		memset(&txd_info, 0, sizeof(struct mtk_tx_dma_desc_info));
 		txd_info.qid = queue;
 		offset = 0;
+
+		if (mtk_is_netsys_v3_or_greater(eth) &&
+		    unlikely(skb->inner_protocol == IPPROTO_ESP &&
+		    skb_tnl_cdrt(skb) && is_tnl_tag_valid(skb))) {
+			txd_info.cdrt = skb_tnl_cdrt(skb);
+			txd_info.tport = TPORT_EIP197_QDMA;
+		}
+
 		while (frag_size) {
 			txd_info.size = min_t(unsigned int, frag_size,
 					      soc->tx.dma_max_len);
