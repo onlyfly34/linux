@@ -457,6 +457,8 @@
 #define TPORT_QDMA			1
 #define TPORT_EIP197			2
 #define TPORT_EIP197_QDMA		3
+#define TPORT_NPU_QDMA			5
+#define TPORT_NPU_EIP197_QDMA		9
 #define TX_DMA_TPORT_MASK       GENMASK(3, 0)
 #define TX_DMA_FPORT_SHIFT_V2	8
 #define TX_DMA_FPORT_MASK_V2	0xf
@@ -1964,6 +1966,9 @@ static inline bool mtk_interface_mode_is_xgmii(phy_interface_t interface)
 		return false;
 	}
 }
+
+/* tunnel offload related */
+extern struct net_device *(*mtk_get_tnl_dev)(u8 tops_crsn);
 
 /* read the hardware status register */
 void mtk_stats_update_mac(struct mtk_mac *mac);
