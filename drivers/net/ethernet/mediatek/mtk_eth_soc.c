@@ -7451,6 +7451,9 @@ static int mtk_probe(struct platform_device *pdev)
 	schedule_delayed_work(&eth->reset.monitor_work,
 			      MTK_DMA_MONITOR_TIMEOUT);
 
+	mtk_gso_skb_copy_head = mtk_skb_copy_head;
+	mtk_ip_frag_skb_copy_head = mtk_skb_copy_head;
+
 	return 0;
 
 err_unreg_netdev:
@@ -7485,6 +7488,9 @@ static void mtk_remove(struct platform_device *pdev)
 	struct mtk_eth *eth = platform_get_drvdata(pdev);
 	struct mtk_mac *mac;
 	int i;
+
+	mtk_gso_skb_copy_head = NULL;
+	mtk_ip_frag_skb_copy_head = NULL;
 
 	if (eth->esw_base)
 		iounmap(eth->esw_base);
