@@ -85,6 +85,9 @@
 #include <linux/netlink.h>
 #include <linux/tcp.h>
 
+int (*mtk_ip_frag_skb_copy_head)(struct sk_buff *new, struct sk_buff *old) = NULL;
+EXPORT_SYMBOL(mtk_ip_frag_skb_copy_head);
+
 static int
 ip_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
 	    unsigned int mtu,
@@ -698,7 +701,7 @@ struct sk_buff *ip_frag_next(struct sk_buff *skb, struct ip_frag_state *state)
 	}
 
 	/* Allocate buffer */
-	skb2 = alloc_skb(len + state->hlen + state->ll_rs, GFP_ATOMIC);
+	skb2 = alloc_skb(len + state->hlen + state->ll_rs + NET_SKB_PAD + NET_IP_ALIGN, GFP_ATOMIC);
 	if (!skb2)
 		return ERR_PTR(-ENOMEM);
 
@@ -707,7 +710,7 @@ struct sk_buff *ip_frag_next(struct sk_buff *skb, struct ip_frag_state *state)
 	 */
 
 	ip_copy_metadata(skb2, skb);
-	skb_reserve(skb2, state->ll_rs);
+	skb_reserve(skb2, state->ll_rs + NET_SKB_PAD + NET_IP_ALIGN);
 	skb_put(skb2, len + state->hlen);
 	skb_reset_network_header(skb2);
 	skb2->transport_header = skb2->network_header + state->hlen;
@@ -753,6 +756,9 @@ struct sk_buff *ip_frag_next(struct sk_buff *skb, struct ip_frag_state *state)
 	iph->tot_len = htons(len + state->hlen);
 
 	ip_send_check(iph);
+
+	if (mtk_ip_frag_skb_copy_head)
+		mtk_ip_frag_skb_copy_head(skb2, skb);
 
 	return skb2;
 }

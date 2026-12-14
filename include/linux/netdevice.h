@@ -5384,4 +5384,5 @@ extern struct net_device *blackhole_netdev;
 		atomic_long_add((VAL), &(DEV)->stats.__##FIELD)
 #define DEV_STATS_READ(DEV, FIELD) atomic_long_read(&(DEV)->stats.__##FIELD)
 
+extern int (*mtk_gso_skb_copy_head)(struct sk_buff *new, struct sk_buff *old);
 #endif	/* _LINUX_NETDEVICE_H */
