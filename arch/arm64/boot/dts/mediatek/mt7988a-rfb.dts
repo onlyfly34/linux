@@ -289,6 +289,9 @@
 };
 
 &pcie0 {
+	wifi-reset-gpios = <&pio 7 GPIO_ACTIVE_LOW>;
+	wifi-reset-msleep = <100>;
+	wifi-deassert-msleep = <500>;
 	status = "okay";
 };
 
