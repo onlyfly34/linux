@@ -8,7 +8,7 @@
 #include <dt-bindings/pinctrl/mt65xx.h>
 
 #include "mt7986a.dtsi"
-
+#include "mt7986-pinctrl.dtsi"
 / {
 	model = "MediaTek MT7986a RFB";
 	chassis-type = "embedded";
@@ -18,8 +18,9 @@
 		serial0 = &uart0;
 	};
 
-	chosen {
+	chosen: chosen {
 		stdout-path = "serial0:115200n8";
+		bootargs-append = " root=/dev/fit0 rootwait";
 	};
 
 	memory@40000000 {
@@ -43,6 +44,24 @@
 		regulator-max-microvolt = <3300000>;
 		regulator-boot-on;
 		regulator-always-on;
+	};
+
+	sound_wm8960 {
+		compatible = "mediatek,mt7986-wm8960-sound";
+		audio-routing = "Headphone", "HP_L",
+				"Headphone", "HP_R",
+				"LINPUT1", "AMIC",
+				"RINPUT1", "AMIC";
+
+		status = "okay";
+
+		platform {
+			sound-dai = <&afe>;
+		};
+
+		codec {
+			sound-dai = <&wm8960>;
+		};
 	};
 };
 
@@ -80,6 +99,18 @@
 	mdio: mdio-bus {
 		#address-cells = <1>;
 		#size-cells = <0>;
+	};
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c_pins>;
+	status = "okay";
+
+	wm8960: wm8960@1a {
+		compatible = "wlf,wm8960";
+		#sound-dai-cells = <0>;
+		reg = <0x1a>;
 	};
 };
 
@@ -122,15 +153,7 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&spi_flash_pins>;
 	cs-gpios = <0>, <0>;
-	status = "okay";
-
-	spi_nand: flash@0 {
-		compatible = "spi-nand";
-		reg = <0>;
-		spi-max-frequency = <10000000>;
-		spi-tx-bus-width = <4>;
-		spi-rx-bus-width = <4>;
-	};
+	status = "disabled";
 };
 
 &spi1 {
