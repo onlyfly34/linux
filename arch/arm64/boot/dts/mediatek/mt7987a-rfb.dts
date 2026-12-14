@@ -88,6 +88,14 @@
 	status = "disabled";
 };
 
+&i2c0 {
+	zts8032: zts8032@77 {
+		compatible = "zilltek,zts8032";
+		reg = <0x77>;
+		status = "okay";
+	};
+};
+
 &pcie0 {
 	wifi-reset-gpios = <&pio 38 GPIO_ACTIVE_LOW>;
 	wifi-reset-msleep = <100>;
