@@ -55,8 +55,9 @@
 
 			partition@780000 {
 				label = "ubi";
-				reg = <0x580000 0x4000000>;
+				reg = <0x580000 0x0>;
 				compatible = "linux,ubi";
+				mtd-extend-to-end;
 
 				volumes {
 					ubi_rootfs: ubi-volume-fit {
