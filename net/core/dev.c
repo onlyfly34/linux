@@ -182,6 +182,9 @@ static DEFINE_READ_MOSTLY_HASHTABLE(napi_hash, 8);
 
 static DECLARE_RWSEM(devnet_rename_sem);
 
+int (*mtk_gso_skb_copy_head)(struct sk_buff *new, struct sk_buff *old) = NULL;
+EXPORT_SYMBOL(mtk_gso_skb_copy_head);
+
 static inline void dev_base_seq_inc(struct net *net)
 {
 	unsigned int val = net->dev_base_seq + 1;
@@ -3827,6 +3830,9 @@ static struct sk_buff *validate_xmit_skb(struct sk_buff *skb, struct net_device 
 		if (IS_ERR(segs)) {
 			goto out_kfree_skb;
 		} else if (segs) {
+			if (mtk_gso_skb_copy_head)
+				mtk_gso_skb_copy_head(segs, skb);
+
 			consume_skb(skb);
 			skb = segs;
 		}

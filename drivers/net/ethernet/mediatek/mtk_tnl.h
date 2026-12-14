@@ -45,4 +45,34 @@ struct mtk_tnl_desc {
 #define is_tnl_tag_valid(skb) (skb_tnl_magic_tag(skb) == TNL_MAGIC_TAG)
 #define skb_tnl_is_pppoe(skb) (((struct mtk_tnl_desc *)((skb)->head))->is_pppoe)
 
+static inline int mtk_skb_copy_head(struct sk_buff *new, struct sk_buff *old)
+{
+	struct sk_buff *temp = new;
+	int need_copy = 0;
+	int is_esp = 0;
+
+	if (skb_tnl_tops(old))
+		need_copy = 1;
+
+	if (old->inner_protocol == IPPROTO_ESP &&
+	    skb_tnl_cdrt(old) && is_tnl_tag_valid(old)) {
+		need_copy = 1;
+		is_esp = 1;
+	}
+
+	while (temp) {
+		if (skb_cow_head(temp, skb_headroom(old)))
+			return -ENOMEM;
+
+		if (need_copy) {
+			memcpy(temp->head, old->head, skb_headroom(old));
+			if (is_esp)
+				temp->inner_protocol = IPPROTO_ESP;
+		}
+
+		temp = temp->next;
+	}
+
+	return 0;
+}
 #endif /* MTK_TNL_H */
