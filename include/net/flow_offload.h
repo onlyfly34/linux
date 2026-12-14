@@ -5,6 +5,7 @@
 #include <linux/list.h>
 #include <linux/netlink.h>
 #include <net/flow_dissector.h>
+#include <net/xfrm.h>
 
 struct flow_match {
 	struct flow_dissector	*dissector;
@@ -184,6 +185,7 @@ enum flow_action_id {
 	FLOW_ACTION_VLAN_PUSH_ETH,
 	FLOW_ACTION_VLAN_POP_ETH,
 	FLOW_ACTION_CONTINUE,
+	FLOW_ACTION_IPSEC_PUSH,
 	NUM_FLOW_ACTIONS,
 };
 
@@ -327,6 +329,9 @@ struct flow_action_entry {
 		struct {				/* FLOW_ACTION_PPPOE_PUSH */
 			u16		sid;
 		} pppoe;
+		struct {
+			struct xfrm_state xs;
+		} ipsec;
 	};
 	struct flow_action_cookie *user_cookie; /* user defined action cookie */
 };
