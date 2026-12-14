@@ -51,6 +51,7 @@ struct mtk_flow_data {
 	struct {
 		u16 cdrt_id;
 	} ipsec;
+	u32 npu_entry;
 };
 
 static const struct rhashtable_params mtk_flow_ht_params = {
@@ -716,6 +717,31 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 			if (data.ipsec.cdrt_id == 0)
 				return -EOPNOTSUPP;
 			break;
+		case FLOW_ACTION_NPU_ENCAP:
+			data.npu_entry = act->npu.npu_entry;
+			if (act->npu.dst) {
+				struct xfrm_state *xs_old = dst_xfrm(act->npu.dst);
+				struct xfrm_state *xs;
+
+				if (!xs_old)
+					return -EOPNOTSUPP;
+				/*
+				 * Since the xfrm_state in tunnel dst_entry may out-of-date
+				 * by rekey. Try to find new xfrm_state here.
+				 */
+				xs = xfrm_state_lookup_byaddr(dev_net(act->npu.dst->dev),
+							      xs_old->mark.v, &xs_old->id.daddr,
+							      &xs_old->props.saddr, xs_old->id.proto,
+							      xs_old->props.family);
+				if (!xs)
+					return -EOPNOTSUPP;
+
+				data.ipsec.cdrt_id = mtk_flow_offload_get_cdrt(xs);
+				xfrm_state_put(xs);
+				if (data.ipsec.cdrt_id == 0)
+					return -EOPNOTSUPP;
+			}
+			break;
 		default:
 			return -EOPNOTSUPP;
 		}
@@ -875,6 +901,14 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
 	if (data.ipsec.cdrt_id) {
 		mtk_foe_entry_set_cdrt(eth, &foe, data.ipsec.cdrt_id);
 		mtk_foe_entry_set_tport(eth, &foe, TPORT_EIP197_QDMA);
+	}
+
+	if (data.npu_entry) {
+		mtk_foe_entry_set_tops_entry(eth, &foe, data.npu_entry);
+		if (data.ipsec.cdrt_id)
+			mtk_foe_entry_set_tport(eth, &foe, TPORT_NPU_EIP197_QDMA);
+		else
+			mtk_foe_entry_set_tport(eth, &foe, TPORT_NPU_QDMA);
 	}
 
 	entry = kzalloc(sizeof(*entry), GFP_KERNEL);
