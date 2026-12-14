@@ -78,13 +78,3 @@
 &wifi {
 	mediatek,mtd-eeprom = <&factory 0>;
 };
-
-&pio {
-	i2c_pins: i2c-pins-3-4 {
-		mux {
-			function = "i2c";
-			groups = "i2c";
-		};
-	};
-};
-
