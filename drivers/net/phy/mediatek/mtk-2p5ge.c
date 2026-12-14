@@ -697,49 +697,16 @@ static int mt798x_2p5ge_phy_get_features(struct phy_device *phydev)
 	return 0;
 }
 
-static irqreturn_t mt798x_2p5ge_phy_handle_interrupt(struct phy_device *phydev)
-{
-	int irq_status;
-
-	/* Read interrupt status register to clear interrupt */
-	irq_status = phy_read(phydev, 0x1a);
-	if (irq_status < 0) {
-		phy_error(phydev);
-		return IRQ_NONE;
-	}
-
-	if (irq_status == 0)
-		return IRQ_NONE;
-
-	phy_trigger_machine(phydev);
-
-	return IRQ_HANDLED;
-}
-
 static int mt798x_2p5ge_phy_config_intr(struct phy_device *phydev)
 {
 	struct mtk_i2p5ge_phy_priv *priv = phydev->priv;
-	int ret;
 
-	if (phydev->interrupts == PHY_INTERRUPT_ENABLED) {
+	if (phydev->interrupts == PHY_INTERRUPT_ENABLED)
 		reg_clear_bits(priv, MTK_2P5GPHY_CHIP_SCU + IRQ_MASK, PHY_IRQ_MASK);
-		ret = phy_write(phydev, MTK_PHY_IRQ_MASK, MDINT_MASK | LINK_STATUS_MASK);
-		if (ret < 0)
-			return ret;
-
-		/* Clear any pending interrupts */
-		ret = phy_read(phydev, 0x1a);
-		if (ret < 0)
-			return ret;
-	} else {
-		/* Disable PHY interrupts */
+	else
 		reg_set_bits(priv, MTK_2P5GPHY_CHIP_SCU + IRQ_MASK, PHY_IRQ_MASK);
-		ret = phy_write(phydev, MTK_PHY_IRQ_MASK, 0);
-		if (ret < 0)
-			return ret;
-	}
 
-	return 0;
+	return mtk_phy_config_intr(phydev);
 }
 
 static int mt798x_2p5ge_phy_read_status(struct phy_device *phydev)
@@ -1057,7 +1024,7 @@ static struct phy_driver mtk_2p5gephy_driver[] = {
 		.config_aneg = mt798x_2p5ge_phy_config_aneg,
 		.get_features = mt798x_2p5ge_phy_get_features,
 		.config_intr = mt798x_2p5ge_phy_config_intr,
-		.handle_interrupt = mt798x_2p5ge_phy_handle_interrupt,
+		.handle_interrupt = mtk_phy_handle_interrupt,
 		.read_status = mt798x_2p5ge_phy_read_status,
 		.get_rate_matching = mt798x_2p5ge_phy_get_rate_matching,
 		.suspend = genphy_suspend,
@@ -1079,7 +1046,7 @@ static struct phy_driver mtk_2p5gephy_driver[] = {
 		.config_aneg = mt798x_2p5ge_phy_config_aneg,
 		.get_features = mt798x_2p5ge_phy_get_features,
 		.config_intr = mt798x_2p5ge_phy_config_intr,
-		.handle_interrupt = mt798x_2p5ge_phy_handle_interrupt,
+		.handle_interrupt = mtk_phy_handle_interrupt,
 		.read_status = mt798x_2p5ge_phy_read_status,
 		.get_rate_matching = mt798x_2p5ge_phy_get_rate_matching,
 		.suspend = genphy_suspend,
