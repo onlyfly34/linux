@@ -1554,7 +1554,9 @@ int spi_do_calibration(struct spi_controller *ctlr, struct spi_device *spi,
 			dev_info(&spi->dev, "calibration result: 0x%x", *target->cal_item);
 		} else {
 			*target->cal_item = origin;
-			dev_warn(&spi->dev, "calibration failed, fallback to default: 0x%x", origin);
+			/* Fix me */
+			//dev_warn(&spi->dev, "calibration failed, fallback to default: 0x%x", origin);
+			ret = -EIO;
 		}
 	}
 
