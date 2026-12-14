@@ -23,6 +23,9 @@ struct nft_flow_offload {
 	struct nft_flowtable	*flowtable;
 };
 
+int (*mtk_flow_tnl_offload)(const struct net_device_path *path, u32 *entry);
+EXPORT_SYMBOL(mtk_flow_tnl_offload);
+
 static void
 nft_flow_offload_dscp_init(struct flow_offload *flow, const struct nf_conn *ct,
 			   enum ip_conntrack_dir dir)
@@ -181,6 +184,8 @@ struct nft_forward_info {
 	u8 h_source[ETH_ALEN];
 	u8 h_dest[ETH_ALEN];
 	u32 priority;
+	u32 npu_entry;
+	struct dst_entry *dst;
 	enum flow_offload_xmit_type xmit_type;
 };
 
@@ -227,6 +232,9 @@ static void nft_dev_path_info(const struct net_device_path_stack *stack,
 		case DEV_PATH_VLAN:
 		case DEV_PATH_PPPOE:
 		case DEV_PATH_MACVLAN:
+		case DEV_PATH_L2TP:
+		case DEV_PATH_PPTP:
+		case DEV_PATH_GRETAP:
 			if (is_zero_ether_addr(info->h_source))
 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
 
@@ -235,6 +243,14 @@ static void nft_dev_path_info(const struct net_device_path_stack *stack,
 				break;
 			if (path->type == DEV_PATH_DSA) {
 				i = stack->num_paths;
+				break;
+			}
+
+			if (mtk_flow_tnl_offload &&
+			    mtk_flow_tnl_offload(path, &info->npu_entry) >= 0) {
+				if (path->type != DEV_PATH_GRETAP)
+					memcpy(info->h_dest, path->tunnel.h_dest, ETH_ALEN);
+				info->dst = path->tunnel.dst;
 				break;
 			}
 
@@ -381,6 +397,8 @@ static int nft_dev_forward_path(const struct nft_pktinfo *pkt,
 		route->tuple[dir].out.hw_ifindex = info.hw_outdev->ifindex;
 		route->tuple[dir].xmit_type = info.xmit_type;
 	}
+	route->tuple[dir].npu.npu_entry = info.npu_entry;
+	route->tuple[dir].npu.dst = info.dst;
 
 	return 0;
 }
@@ -681,6 +699,8 @@ err_flow_alloc:
 	dst_release(route.tuple[dir].dst);
 	dst_release(route.tuple[!dir].dst);
 err_flow_route:
+	dst_release(route.tuple[dir].npu.dst);
+	dst_release(route.tuple[!dir].npu.dst);
 	clear_bit(IPS_OFFLOAD_BIT, &ct->status);
 out:
 	regs->verdict.code = NFT_BREAK;
