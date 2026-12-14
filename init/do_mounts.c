@@ -19,6 +19,7 @@
 #include <linux/ramfs.h>
 #include <linux/shmem_fs.h>
 #include <linux/ktime.h>
+#include <linux/of.h>
 
 #include <linux/nfs_fs.h>
 #include <linux/nfs_fs_sb.h>
@@ -254,8 +255,15 @@ out:
 #ifdef CONFIG_MTD_ROOTFS_ROOT_DEV
 static int __init mount_ubi_rootfs(void)
 {
+	struct device_node *np;
 	int flags = MS_SILENT;
 	int err, tried = 0;
+
+	np = of_find_node_by_path("/");
+	if (np) {
+		if (of_property_read_bool(np, "mediatek,dual-boot"))
+			return -EINVAL;
+	}
 
 	while (tried < 2) {
 		err = do_mount_root("ubi0:rootfs", "ubifs", flags, \
