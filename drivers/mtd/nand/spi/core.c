@@ -1536,7 +1536,7 @@ static int spinand_init(struct spinand_device *spinand)
 
 	ret = spi_mem_do_calibration(spinand->spimem, spinand_cal_read, spinand);
 	if (ret)
-		dev_err(dev, "Failed to calibrate SPI-NAND (err = %d)\n", ret);
+		dev_info(dev, "Use default SPI calibration value.\n");
 
 	ret = spinand_detect(spinand);
 	if (ret)
