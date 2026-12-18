@@ -61,6 +61,9 @@
 #define CM_CTRL_P23			0x5124
 #define DM_CTRL_P01			0x5200
 #define DM_CTRL_P23			0x5224
+/* Slicer-error power at 2.5G, U(6.10), one register for each pair A to D */
+#define SLICER_ERR_2500(pair)		(0xa58 + 4 * (pair))
+#define   SLICER_ERR_MASK		GENMASK(15, 0)
 
 #define MTK_2P5GPHY_CHIP_SCU		0x0cf800
 #define SYS_SW_RESET			0x128
@@ -131,6 +134,29 @@
 
 #define MTK_PHY_HOST_CMD1		0x800e
 #define MTK_PHY_HOST_CMD2		0x800f
+
+/* Slicer-error power at 1G, token ring channel 0x0, node 0x7 */
+#define SLICER_ERR_1000_AB		0x20
+#define SLICER_ERR_1000_CD		0x21
+#define   SLICER_ERR_1000_AC_MASK	GENMASK(23, 12)
+#define   SLICER_ERR_1000_BD_MASK	GENMASK(11, 0)
+
+#define MTK_2P5GPHY_PAIRS		4
+#define MTK_2P5GPHY_SQI_MAX		4
+#define MTK_2P5GPHY_SQI_SAMPLES		16
+
+/* Average slicer-error power from which the SQI is at most 0, 1, 2 and 3. The
+ * steps are 3 dB: with SNR = 10 * log10(65535 / error) they are 22.8, 25.8,
+ * 28.8 and 31.8 dB.
+ */
+static const u16 mtk_2p5ge_sqi_err_2500[MTK_2P5GPHY_SQI_MAX] = {
+	346, 173, 87, 43
+};
+
+/* The same for 1G, in steps of 1.5 dB */
+static const u16 mtk_2p5ge_sqi_err_1000[MTK_2P5GPHY_SQI_MAX] = {
+	146, 103, 73, 51
+};
 
 struct mtk_i2p5ge_phy_priv {
 	void __iomem *reg_base;
@@ -1050,6 +1076,78 @@ static void mt798x_2p5ge_phy_remove(struct phy_device *phydev)
 	phydev->priv = NULL;
 }
 
+/* Add one sample of the slicer-error power of each pair to sum */
+static void mtk_2p5ge_add_slicer_err_2500(struct phy_device *phydev, u32 *sum)
+{
+	struct mtk_i2p5ge_phy_priv *priv = phydev->priv;
+	u32 reg;
+	int i;
+
+	for (i = 0; i < MTK_2P5GPHY_PAIRS; i++) {
+		reg = reg_readl(priv, MTK_2P5GPHY_XBZ_PMA_RX +
+				SLICER_ERR_2500(i));
+		sum[i] += FIELD_GET(SLICER_ERR_MASK, reg);
+	}
+}
+
+static void mtk_2p5ge_add_slicer_err_1000(struct phy_device *phydev, u32 *sum)
+{
+	u32 reg;
+
+	reg = mtk_tr_read(phydev, 0x0, 0x7, SLICER_ERR_1000_AB);
+	sum[0] += FIELD_GET(SLICER_ERR_1000_AC_MASK, reg);
+	sum[1] += FIELD_GET(SLICER_ERR_1000_BD_MASK, reg);
+
+	reg = mtk_tr_read(phydev, 0x0, 0x7, SLICER_ERR_1000_CD);
+	sum[2] += FIELD_GET(SLICER_ERR_1000_AC_MASK, reg);
+	sum[3] += FIELD_GET(SLICER_ERR_1000_BD_MASK, reg);
+}
+
+static int mt798x_2p5ge_phy_get_sqi(struct phy_device *phydev)
+{
+	void (*add_slicer_err)(struct phy_device *phydev, u32 *sum);
+	u32 sum[MTK_2P5GPHY_PAIRS] = {};
+	const u16 *thresholds;
+	u32 worst = 0;
+	int i, pair, sqi;
+
+	switch (phydev->speed) {
+	case SPEED_2500:
+		add_slicer_err = mtk_2p5ge_add_slicer_err_2500;
+		thresholds = mtk_2p5ge_sqi_err_2500;
+		break;
+	case SPEED_1000:
+		add_slicer_err = mtk_2p5ge_add_slicer_err_1000;
+		thresholds = mtk_2p5ge_sqi_err_1000;
+		break;
+	default:
+		return -EOPNOTSUPP;
+	}
+
+	for (i = 0; i < MTK_2P5GPHY_SQI_SAMPLES; i++) {
+		if (i)
+			usleep_range(10000, 10500);
+
+		add_slicer_err(phydev, sum);
+	}
+
+	/* There is one SQI for the link, so report the worst pair */
+	for (pair = 0; pair < MTK_2P5GPHY_PAIRS; pair++)
+		worst = max(worst, sum[pair]);
+
+	/* Compare sums instead of averages, to not round */
+	for (sqi = 0; sqi < MTK_2P5GPHY_SQI_MAX; sqi++)
+		if (worst >= thresholds[sqi] * MTK_2P5GPHY_SQI_SAMPLES)
+			break;
+
+	return sqi;
+}
+
+static int mt798x_2p5ge_phy_get_sqi_max(struct phy_device *phydev)
+{
+	return MTK_2P5GPHY_SQI_MAX;
+}
+
 static struct phy_driver mtk_2p5gephy_driver[] = {
 	{
 		PHY_ID_MATCH_MODEL(MTK_2P5GPHY_ID_MT7987),
@@ -1073,6 +1171,8 @@ static struct phy_driver mtk_2p5gephy_driver[] = {
 		.led_hw_is_supported = mt798x_2p5ge_phy_led_hw_is_supported,
 		.led_hw_control_get = mt798x_2p5ge_phy_led_hw_control_get,
 		.led_hw_control_set = mt798x_2p5ge_phy_led_hw_control_set,
+		.get_sqi = mt798x_2p5ge_phy_get_sqi,
+		.get_sqi_max = mt798x_2p5ge_phy_get_sqi_max,
 	},
 	{
 		PHY_ID_MATCH_MODEL(MTK_2P5GPHY_ID_MT7988),
@@ -1096,6 +1196,8 @@ static struct phy_driver mtk_2p5gephy_driver[] = {
 		.led_hw_is_supported = mt798x_2p5ge_phy_led_hw_is_supported,
 		.led_hw_control_get = mt798x_2p5ge_phy_led_hw_control_get,
 		.led_hw_control_set = mt798x_2p5ge_phy_led_hw_control_set,
+		.get_sqi = mt798x_2p5ge_phy_get_sqi,
+		.get_sqi_max = mt798x_2p5ge_phy_get_sqi_max,
 	},
 };
 
