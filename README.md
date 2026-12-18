@@ -27,7 +27,7 @@ flowchart LR
   d510["5.10-for-dsm-on-filogic"]:::plan
   s612["linux-6.12.y"]:::br
   MTK612(["OpenWrt 25.12 + MTK feeds"]):::up
-  f612["filogic-6.12"]:::plan
+  f612["filogic-6.12"]:::br
   c612F["6.12-for-filogic"]:::plan
   d612["6.12-for-dsm-on-filogic"]:::plan
   s618["linux-6.18.y"]:::br
@@ -85,7 +85,7 @@ Grey: upstream. Blue: branches in this repo (dashed = planned). Bold: imported f
 | `6.18-for-Nuvoton` | `linux-6.18.y` (6.18.62) | NUC970 rewritten as upstream-style drivers (clk, irq, timer, UART, GPIO, SPI, EMAC, USB, RTC, crypto, DMA, watchdog), PE4102AJ device tree and defconfig. PE8108 next |
 | `filogic-5.4` | `linux-5.4.y` | OpenWrt 21.02 generic and mediatek patches + mtk-openwrt-feeds 21.02, one commit per patch. Planned |
 | `filogic-5.10` | `linux-5.10.y` | `filogic-5.4` forward-ported; MediaTek has no 5.10 release. Planned |
-| `filogic-6.12` | `linux-6.12.y` | OpenWrt 25.12 patches + mtk-openwrt-feeds 25.12. Planned |
+| `filogic-6.12` | `linux-6.12.y`, at the release OpenWrt 25.12 pins | OpenWrt 25.12 generic and mediatek patches + mtk-openwrt-feeds 25.12 (platform only, no Wi-Fi), one commit per patch. Generated |
 | `filogic-6.18` | `linux-6.18.y` | OpenWrt main mediatek patches; mtk-openwrt-feeds has no 6.18 yet. Planned |
 | `X-for-filogic` | `linux-X.y` | MT7988 support from `filogic-X`, cleaned up in upstream style. Planned |
 | `X-for-dsm-on-filogic` | `X-for-filogic` | Synology DSM kernel interfaces, BPI-R4 Pro and MT7988 RFB boards. Planned |
@@ -104,6 +104,6 @@ Grey: upstream. Blue: branches in this repo (dashed = planned). Bold: imported f
 
 - **Mirrors** are fast-forwarded daily by [sync-upstream](.github/workflows/sync-upstream.yml) ([mirrors.conf](mirrors.conf)). Never commit on them.
 - **Work branches** are rebased onto their base, tested on hardware, and pushed with `--force-with-lease`.
-- **filogic-X** is regenerated from the patch sets, not rebased.
-- **Tags**: `<board>-r<N>`, same name in the buildroot repo. `pe4102aj-r1` = kernel `5156c2b` + buildroot `b6dcb13`.
+- **filogic-X** is regenerated from the patch sets, not rebased. [gen-filogic](.github/workflows/gen-filogic.yml) ([filogic.conf](filogic.conf)) checks daily and replaces the branch when the patches changed. Never commit on them.
+- **Tags**: `<board>-r<N>`, same name in the buildroot repo. `pe4102aj-r1` = kernel `5156c2b` + buildroot `b6dcb13`. Every generated filogic-X is tagged `filogic-X-<date>`, compare two with `git diff <old tag> <new tag> -- <path>`.
 - No vendor binaries, vendor OTA images or Synology `.pat` / `rd.bin` / `.itb`.

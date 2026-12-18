@@ -1,0 +1,48 @@
+name: Generate filogic branches
+
+# Runs from the default branch (main) only. It rebuilds the branches listed in
+# filogic.conf from OpenWrt + mtk-openwrt-feeds when their patches changed, and replaces
+# them. If a patch does not apply, the job fails and the old branch stays.
+on:
+  schedule:
+    - cron: '30 22 * * *'   # 06:30 Asia/Taipei, after sync-upstream (03:00, at most 3 hours)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Regenerate even if nothing changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gen-filogic
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.repository_owner == 'onlyfly34'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      # No token here: this step handles files from other repositories.
+      - name: Generate
+        env:
+          WORK: ${{ runner.temp }}/filogic
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: bash scripts/gen-filogic.sh generate filogic.conf
+
+      # Also after a failure, for the branches that did work.
+      - name: Push
+        if: ${{ !cancelled() }}
+        env:
+          WORK: ${{ runner.temp }}/filogic
+          PUSH_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: bash scripts/gen-filogic.sh push
