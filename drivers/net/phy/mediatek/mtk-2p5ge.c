@@ -508,13 +508,14 @@ static int mt7987_2p5ge_phy_load_fw(struct phy_device *phydev)
 	if (ret) {
 		dev_err(dev, "failed to load firmware: %s, ret: %d\n",
 			MT7987_2P5GE_DSPBITTB, ret);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto unlock_mdio;
 	}
 	if (fw->size != MT7987_2P5GE_DSPBITTB_SIZE) {
 		dev_err(dev, "DSPBITTB size 0x%zx != 0x%x\n",
 			fw->size, MT7987_2P5GE_DSPBITTB_SIZE);
 		ret = -EINVAL;
-		goto release_fw;
+		goto unlock_mdio;
 	}
 
 	for (i = 0; i < fw->size - 1; i += 16) {
@@ -539,6 +540,7 @@ static int mt7987_2p5ge_phy_load_fw(struct phy_device *phydev)
 	/* We need a delay here to stabilize initialization of MCU */
 	usleep_range(7000, 8000);
 
+unlock_mdio:
 	phy_unlock_mdio_bus(phydev);
 
 release_fw:
