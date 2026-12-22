@@ -11,8 +11,8 @@
  * __mtk_tr* functions: no page switching operations
  */
 
-static void __mtk_tr_access(struct phy_device *phydev, bool read, u8 ch_addr,
-			    u8 node_addr, u8 data_addr)
+static int __mtk_tr_access(struct phy_device *phydev, bool read, u8 ch_addr,
+			   u8 node_addr, u8 data_addr)
 {
 	u16 tr_cmd = BIT(15); /* bit 14 & 0 are reserved */
 
@@ -23,17 +23,31 @@ static void __mtk_tr_access(struct phy_device *phydev, bool read, u8 ch_addr,
 		   ((node_addr & 0xf) << 7) |
 		   ((data_addr & 0x3f) << 1));
 	dev_dbg(&phydev->mdio.dev, "tr_cmd: 0x%x\n", tr_cmd);
-	__phy_write(phydev, 0x10, tr_cmd);
+	return __phy_write(phydev, 0x10, tr_cmd);
 }
 
-static void __mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
-			  u8 data_addr, u16 *tr_high, u16 *tr_low)
+static int __mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
+			 u8 data_addr, u32 *tr_data)
 {
-	__mtk_tr_access(phydev, true, ch_addr, node_addr, data_addr);
-	*tr_low = __phy_read(phydev, 0x11);
-	*tr_high = __phy_read(phydev, 0x12);
+	int ret, tr_high, tr_low;
+
+	ret = __mtk_tr_access(phydev, true, ch_addr, node_addr, data_addr);
+	if (ret < 0)
+		return ret;
+
+	tr_low = __phy_read(phydev, 0x11);
+	if (tr_low < 0)
+		return tr_low;
+
+	tr_high = __phy_read(phydev, 0x12);
+	if (tr_high < 0)
+		return tr_high;
+
 	dev_dbg(&phydev->mdio.dev, "tr_high read: 0x%x, tr_low read: 0x%x\n",
-		*tr_high, *tr_low);
+		tr_high, tr_low);
+	*tr_data = ((u32)tr_high << 16) | tr_low;
+
+	return 0;
 }
 
 static void __mtk_tr_write(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
@@ -50,11 +64,11 @@ void __mtk_tr_modify(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
 		     u8 data_addr, u32 mask, u32 set)
 {
 	u32 tr_data;
-	u16 tr_high;
-	u16 tr_low;
 
-	__mtk_tr_read(phydev, ch_addr, node_addr, data_addr, &tr_high, &tr_low);
-	tr_data = (tr_high << 16) | tr_low;
+	/* Do not write back a value that was not read */
+	if (__mtk_tr_read(phydev, ch_addr, node_addr, data_addr, &tr_data) < 0)
+		return;
+
 	tr_data = (tr_data & ~mask) | set;
 	__mtk_tr_write(phydev, ch_addr, node_addr, data_addr, tr_data);
 }
