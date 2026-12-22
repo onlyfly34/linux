@@ -547,6 +547,53 @@ static int mt798x_2p5ge_phy_get_sqi_max(struct phy_device *phydev)
 	return MTK_2P5GPHY_SQI_MAX;
 }
 
+static int mt798x_2p5ge_phy_get_mse_capability(struct phy_device *phydev,
+					       struct phy_mse_capability *cap)
+{
+	switch (phydev->speed) {
+	case SPEED_2500:
+		cap->max_average_mse = FIELD_MAX(SLICER_ERR_MASK);
+		cap->num_symbols = 400;
+		break;
+	case SPEED_1000:
+		cap->max_average_mse = FIELD_MAX(SLICER_ERR_1000_AC_MASK);
+		cap->num_symbols = 250;
+		break;
+	default:
+		return -EOPNOTSUPP;
+	}
+
+	/* Estimates: at 2.5G the value changes about every 2 us. The interval
+	 * at 1G is too short to measure over MDIO, so assume the same. The
+	 * number of symbols follows from 200 MBd at 2.5G and 125 MBd at 1G.
+	 */
+	cap->refresh_rate_ps = 2000000;
+	cap->supported_caps = PHY_MSE_CAP_CHANNEL_A | PHY_MSE_CAP_CHANNEL_B |
+			      PHY_MSE_CAP_CHANNEL_C | PHY_MSE_CAP_CHANNEL_D |
+			      PHY_MSE_CAP_AVG;
+
+	return 0;
+}
+
+static int mt798x_2p5ge_phy_get_mse_snapshot(struct phy_device *phydev,
+					     enum phy_mse_channel channel,
+					     struct phy_mse_snapshot *snapshot)
+{
+	u32 err[4];
+	int ret;
+
+	if (channel > PHY_MSE_CHANNEL_D)
+		return -EOPNOTSUPP;
+
+	ret = mtk_2p5ge_read_slicer_err(phydev, err);
+	if (ret < 0)
+		return ret;
+
+	snapshot->average_mse = err[channel - PHY_MSE_CHANNEL_A];
+
+	return 0;
+}
+
 static struct phy_driver mtk_2p5gephy_driver[] = {
 	{
 		PHY_ID_MATCH_MODEL(MTK_2P5GPHY_ID_MT7988),
@@ -568,6 +615,8 @@ static struct phy_driver mtk_2p5gephy_driver[] = {
 		.led_hw_control_set = mt798x_2p5ge_phy_led_hw_control_set,
 		.get_sqi = mt798x_2p5ge_phy_get_sqi,
 		.get_sqi_max = mt798x_2p5ge_phy_get_sqi_max,
+		.get_mse_capability = mt798x_2p5ge_phy_get_mse_capability,
+		.get_mse_snapshot = mt798x_2p5ge_phy_get_mse_snapshot,
 	},
 };
 
