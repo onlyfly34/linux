@@ -50,6 +50,20 @@ static int __mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
 	return 0;
 }
 
+int mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
+		u8 data_addr, u32 *tr_data)
+{
+	int oldpage, ret = 0;
+
+	oldpage = phy_select_page(phydev, MTK_PHY_PAGE_EXTENDED_52B5);
+	if (oldpage >= 0)
+		ret = __mtk_tr_read(phydev, ch_addr, node_addr, data_addr,
+				    tr_data);
+
+	return phy_restore_page(phydev, oldpage, ret);
+}
+EXPORT_SYMBOL_GPL(mtk_tr_read);
+
 static void __mtk_tr_write(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
 			   u8 data_addr, u32 tr_data)
 {
