@@ -77,8 +77,8 @@
 #define MTK_PHY_LED_STATE_FORCE_BLINK	1
 #define MTK_PHY_LED_STATE_NETDEV	2
 
-u32 mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
-		u8 data_addr);
+int mtk_tr_read(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
+		u8 data_addr, u32 *tr_data);
 void mtk_tr_write(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
 			u8 data_addr, u32 set);
 void __mtk_tr_modify(struct phy_device *phydev, u8 ch_addr, u8 node_addr,
